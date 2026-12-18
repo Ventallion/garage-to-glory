@@ -1,0 +1,12 @@
+{
+ "_notes": "First research items for slice 0.1. cost is in research points. Guesses.",
+ "research": [
+  {"id": "topics_1", "name": "New topics: Martial Arts, Dinosaurs", "cost": 15, "effect": {"type": "unlock"}},
+  {"id": "topics_2", "name": "New topics: Spies, Farming", "cost": 25, "effect": {"type": "unlock"}},
+  {"id": "marketing", "name": "Marketing campaigns", "cost": 20, "effect": {"type": "unlock"}},
+  {"id": "bug_tracker", "name": "Bug tracker (30% fewer bugs)", "cost": 30, "effect": {"type": "bug_mult", "value": 0.7}},
+  {"id": "genre_rpg", "name": "New genre: Role-playing (from 1975)", "cost": 35, "effect": {"type": "unlock"}},
+  {"id": "size_medium", "name": "Medium-sized games", "cost": 45, "effect": {"type": "unlock"}},
+  {"id": "dev_tools", "name": "Better dev tools (+10% tech points)", "cost": 50, "effect": {"type": "tech_mult", "value": 1.1}}
+ ]
+}

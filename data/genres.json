@@ -1,0 +1,19 @@
+{
+ "_notes": "Genres. 'areas' gives how much each of the 9 development areas matters (0.5 low to 1.5 high). 'design_ratio' is the ideal share of design points (0 = all tech, 1 = all design). All values are Guesses for balance and will be tuned by bot playtests. available_from is the first year the genre can be made.",
+ "genres": [
+  {"id": "action", "name": "Action", "available_from": 1972, "design_ratio": 0.35,
+   "areas": {"engine": 1.4, "gameplay": 1.3, "story": 0.5, "dialogue": 0.5, "level": 1.1, "ai": 1.0, "world": 0.7, "graphics": 1.3, "sound": 1.0}},
+  {"id": "sports", "name": "Sports", "available_from": 1972, "design_ratio": 0.4,
+   "areas": {"engine": 1.2, "gameplay": 1.4, "story": 0.5, "dialogue": 0.5, "level": 0.8, "ai": 1.3, "world": 0.7, "graphics": 1.1, "sound": 0.9}},
+  {"id": "puzzle", "name": "Puzzle", "available_from": 1972, "design_ratio": 0.65,
+   "areas": {"engine": 0.7, "gameplay": 1.5, "story": 0.6, "dialogue": 0.5, "level": 1.4, "ai": 0.6, "world": 0.7, "graphics": 1.0, "sound": 1.0}},
+  {"id": "strategy", "name": "Strategy", "available_from": 1972, "design_ratio": 0.6,
+   "areas": {"engine": 0.9, "gameplay": 1.4, "story": 0.8, "dialogue": 0.6, "level": 1.0, "ai": 1.5, "world": 1.1, "graphics": 0.7, "sound": 0.6}},
+  {"id": "adventure", "name": "Adventure", "available_from": 1972, "design_ratio": 0.75,
+   "areas": {"engine": 0.6, "gameplay": 0.9, "story": 1.5, "dialogue": 1.4, "level": 1.1, "ai": 0.6, "world": 1.4, "graphics": 0.8, "sound": 0.7}},
+  {"id": "simulation", "name": "Simulation", "available_from": 1972, "design_ratio": 0.45,
+   "areas": {"engine": 1.3, "gameplay": 1.2, "story": 0.5, "dialogue": 0.5, "level": 0.8, "ai": 1.3, "world": 1.3, "graphics": 0.9, "sound": 0.7}},
+  {"id": "rpg", "name": "Role-playing", "available_from": 1975, "requires_research": "genre_rpg", "design_ratio": 0.7,
+   "areas": {"engine": 0.8, "gameplay": 1.2, "story": 1.4, "dialogue": 1.2, "level": 1.1, "ai": 0.9, "world": 1.5, "graphics": 0.7, "sound": 0.7}}
+ ]
+}

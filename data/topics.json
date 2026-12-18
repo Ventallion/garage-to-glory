@@ -1,0 +1,17 @@
+{
+ "_notes": "Topics. 'match' rates each genre: 3 great, 2 fine, 1 poor. Each new run reshuffles about a quarter of these (see balance.json). All ratings are Guesses. requires_research names the research item that unlocks a topic.",
+ "topics": [
+  {"id": "space", "name": "Space", "match": {"action": 3, "sports": 1, "puzzle": 2, "strategy": 3, "adventure": 2, "simulation": 3, "rpg": 2}},
+  {"id": "racing", "name": "Racing", "match": {"action": 3, "sports": 3, "puzzle": 1, "strategy": 1, "adventure": 1, "simulation": 3, "rpg": 1}},
+  {"id": "fantasy", "name": "Fantasy", "match": {"action": 2, "sports": 1, "puzzle": 2, "strategy": 3, "adventure": 3, "simulation": 1, "rpg": 3}},
+  {"id": "detective", "name": "Detective", "match": {"action": 1, "sports": 1, "puzzle": 3, "strategy": 2, "adventure": 3, "simulation": 1, "rpg": 2}},
+  {"id": "wildwest", "name": "Wild West", "match": {"action": 3, "sports": 1, "puzzle": 1, "strategy": 2, "adventure": 2, "simulation": 2, "rpg": 2}},
+  {"id": "pirates", "name": "Pirates", "match": {"action": 2, "sports": 1, "puzzle": 1, "strategy": 3, "adventure": 3, "simulation": 2, "rpg": 2}},
+  {"id": "robots", "name": "Robots", "match": {"action": 3, "sports": 2, "puzzle": 3, "strategy": 2, "adventure": 1, "simulation": 2, "rpg": 1}},
+  {"id": "undersea", "name": "Undersea", "match": {"action": 2, "sports": 1, "puzzle": 2, "strategy": 1, "adventure": 3, "simulation": 3, "rpg": 1}},
+  {"id": "martialarts", "name": "Martial Arts", "requires_research": "topics_1", "match": {"action": 3, "sports": 3, "puzzle": 1, "strategy": 1, "adventure": 1, "simulation": 1, "rpg": 2}},
+  {"id": "dinosaurs", "name": "Dinosaurs", "requires_research": "topics_1", "match": {"action": 3, "sports": 1, "puzzle": 2, "strategy": 2, "adventure": 2, "simulation": 3, "rpg": 1}},
+  {"id": "spies", "name": "Spies", "requires_research": "topics_2", "match": {"action": 3, "sports": 1, "puzzle": 2, "strategy": 3, "adventure": 3, "simulation": 1, "rpg": 2}},
+  {"id": "farming", "name": "Farming", "requires_research": "topics_2", "match": {"action": 1, "sports": 1, "puzzle": 2, "strategy": 2, "adventure": 1, "simulation": 3, "rpg": 2}}
+ ]
+}

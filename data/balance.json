@@ -1,0 +1,167 @@
+{
+ "_notes": "Balance numbers. Money is in 1972 dollars and scaled each year by the CPI table. Every number here is a Guess, to be tuned by bot playtests.",
+ "start_year": 1972,
+ "start_cash": 15000,
+ "living_cost_month": 350,
+ "dev_cost_week": 60,
+ "garage_capacity": 3,
+ "hire_fee": 200,
+ "candidates_per_refresh": 3,
+ "salary_per_skill_month": 12,
+ "bankrupt_months": 4,
+ "milestone_cash": 10000000,
+ "match_reshuffle_share": 0.25,
+ "base_output_week": 10,
+ "era_expect_growth": 0.12,
+ "sales_weeks": 26,
+ "base_share": 0.016,
+ "polish_bugs_week": 6,
+ "sizes": {
+  "small": {
+   "name": "Small",
+   "weeks_per_phase": 4,
+   "expected_points": 110,
+   "sales_mult": 1.0
+  },
+  "medium": {
+   "name": "Medium",
+   "weeks_per_phase": 8,
+   "expected_points": 260,
+   "sales_mult": 2.4,
+   "requires_research": "size_medium"
+  }
+ },
+ "marketing": [
+  {
+   "name": "None",
+   "cost": 0,
+   "mult": 1.0
+  },
+  {
+   "name": "Magazine ads",
+   "cost": 800,
+   "mult": 1.15,
+   "requires_research": "marketing"
+  },
+  {
+   "name": "Big campaign",
+   "cost": 3000,
+   "mult": 1.35,
+   "requires_research": "marketing"
+  }
+ ],
+ "areas": [
+  {
+   "id": "engine",
+   "name": "Engine",
+   "phase": 0,
+   "design_weight": 0.1
+  },
+  {
+   "id": "gameplay",
+   "name": "Gameplay",
+   "phase": 0,
+   "design_weight": 0.8
+  },
+  {
+   "id": "story",
+   "name": "Story",
+   "phase": 0,
+   "design_weight": 0.9
+  },
+  {
+   "id": "dialogue",
+   "name": "Dialogue",
+   "phase": 1,
+   "design_weight": 0.9
+  },
+  {
+   "id": "level",
+   "name": "Level design",
+   "phase": 1,
+   "design_weight": 0.6
+  },
+  {
+   "id": "ai",
+   "name": "AI",
+   "phase": 1,
+   "design_weight": 0.2
+  },
+  {
+   "id": "world",
+   "name": "World design",
+   "phase": 2,
+   "design_weight": 0.7
+  },
+  {
+   "id": "graphics",
+   "name": "Graphics",
+   "phase": 2,
+   "design_weight": 0.3
+  },
+  {
+   "id": "sound",
+   "name": "Sound",
+   "phase": 2,
+   "design_weight": 0.4
+  }
+ ],
+ "names": {
+  "first": [
+   "Ada",
+   "Ben",
+   "Carla",
+   "Dev",
+   "Elena",
+   "Farid",
+   "Grace",
+   "Hiro",
+   "Ines",
+   "Jon",
+   "Kemi",
+   "Lars",
+   "Mira",
+   "Nate",
+   "Olga",
+   "Pablo",
+   "Quinn",
+   "Rosa",
+   "Sam",
+   "Tomoko",
+   "Uma",
+   "Victor",
+   "Wen",
+   "Yusuf",
+   "Zoe"
+  ],
+  "last": [
+   "Abara",
+   "Brandt",
+   "Castillo",
+   "Dunmore",
+   "Ekwueme",
+   "Fujita",
+   "Galloway",
+   "Haddad",
+   "Ivers",
+   "Jansen",
+   "Kowal",
+   "Lindqvist",
+   "Moreau",
+   "Nakamura",
+   "Okafor",
+   "Petrov",
+   "Quill",
+   "Ramos",
+   "Sato",
+   "Tamm",
+   "Ueda",
+   "Varga",
+   "Whitlock",
+   "Yilmaz",
+   "Zielinski"
+  ]
+ },
+ "score_start": 4.5,
+ "skill_growth": 2.5
+}

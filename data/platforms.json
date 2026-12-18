@@ -1,0 +1,110 @@
+{
+ "_notes": "Fictional platforms. All names, dates and numbers are placeholders loosely based on the 1970s (arcades and the first home consoles from 1972, cartridge consoles from 1976 to 1977, home computers from 1977). audience is reachable players in thousands at peak. unit_revenue is what the developer earns per copy, in 1972 dollars. license_fee is paid once per game, in 1972 dollars. Guesses throughout.",
+ "platforms": [
+  {
+   "id": "coinvault",
+   "name": "Coinvault Arcade",
+   "maker": "Coinvault Amusements",
+   "launch": 1972.0,
+   "peak": 1981.0,
+   "retire": 1990.0,
+   "audience_start": 200,
+   "audience_peak": 900,
+   "unit_revenue": 4.0,
+   "license_fee": 600,
+   "fit": {
+    "action": 1.3,
+    "sports": 1.2,
+    "puzzle": 1.0,
+    "strategy": 0.6,
+    "adventure": 0.4,
+    "simulation": 0.7,
+    "rpg": 0.4
+   }
+  },
+  {
+   "id": "mainframe",
+   "name": "Campus Mainframe",
+   "maker": "University computer labs",
+   "launch": 1972.0,
+   "peak": 1976.0,
+   "retire": 1984.0,
+   "audience_start": 40,
+   "audience_peak": 80,
+   "unit_revenue": 1.5,
+   "license_fee": 0,
+   "fit": {
+    "action": 0.7,
+    "sports": 0.8,
+    "puzzle": 1.1,
+    "strategy": 1.3,
+    "adventure": 1.4,
+    "simulation": 1.3,
+    "rpg": 1.4
+   }
+  },
+  {
+   "id": "parlorray",
+   "name": "Parlor Ray",
+   "maker": "Parlor Electronics",
+   "launch": 1972.5,
+   "peak": 1974.0,
+   "retire": 1977.0,
+   "audience_start": 60,
+   "audience_peak": 200,
+   "unit_revenue": 2.5,
+   "license_fee": 400,
+   "fit": {
+    "action": 1.0,
+    "sports": 1.3,
+    "puzzle": 1.1,
+    "strategy": 0.6,
+    "adventure": 0.5,
+    "simulation": 0.7,
+    "rpg": 0.5
+   }
+  },
+  {
+   "id": "hearthbox",
+   "name": "Hearthbox",
+   "maker": "Hearth Entertainment",
+   "launch": 1977.7,
+   "peak": 1982.0,
+   "retire": 1986.0,
+   "audience_start": 200,
+   "audience_peak": 2500,
+   "unit_revenue": 3.5,
+   "license_fee": 1500,
+   "fit": {
+    "action": 1.3,
+    "sports": 1.2,
+    "puzzle": 1.0,
+    "strategy": 0.8,
+    "adventure": 0.9,
+    "simulation": 0.8,
+    "rpg": 0.7
+   }
+  },
+  {
+   "id": "micro8",
+   "name": "Micro 8",
+   "maker": "Microlith",
+   "launch": 1977.5,
+   "peak": 1984.0,
+   "retire": 1992.0,
+   "audience_start": 50,
+   "audience_peak": 1500,
+   "unit_revenue": 3.0,
+   "license_fee": 0,
+   "fit": {
+    "action": 0.9,
+    "sports": 0.8,
+    "puzzle": 1.1,
+    "strategy": 1.3,
+    "adventure": 1.3,
+    "simulation": 1.3,
+    "rpg": 1.3
+   }
+  }
+ ]
+}

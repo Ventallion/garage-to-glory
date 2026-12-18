@@ -1,0 +1,9 @@
+{
+ "_notes": "Fictional review outlets. 'bias' nudges a genre's score up or down. 'harsh' shifts every score. Guesses.",
+ "outlets": [
+  {"id": "byteweekly", "name": "Byte Weekly", "harsh": -0.2, "bias": {"strategy": 0.4, "simulation": 0.3, "action": -0.2}},
+  {"id": "joystick", "name": "Joystick Gazette", "harsh": 0.1, "bias": {"action": 0.4, "sports": 0.3, "adventure": -0.3}},
+  {"id": "coinslot", "name": "The Coin Slot", "harsh": 0.0, "bias": {"action": 0.3, "puzzle": 0.2, "rpg": -0.3}},
+  {"id": "pixelpress", "name": "Pixel Press", "harsh": -0.1, "bias": {"adventure": 0.4, "rpg": 0.4, "sports": -0.3}}
+ ]
+}
