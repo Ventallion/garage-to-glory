@@ -178,15 +178,16 @@ func show_game_screen() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
+	# The 3D view renders at the window's real pixel size. A stretched
+	# container would render it at the 1280x720 base size and blow it up.
 	view_box = SubViewportContainer.new()
-	view_box.stretch = true
-	view_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	view_box.stretch = false
 	add_child(view_box)
 	ui = Control.new()
 	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(ui)
 	var vp := SubViewport.new()
-	vp.msaa_3d = Viewport.MSAA_2X
+	vp.msaa_3d = Viewport.MSAA_4X if quality == "high" else Viewport.MSAA_2X
 	vp.handle_input_locally = true
 	view_box.add_child(vp)
 	view = StudioView.new()
@@ -421,9 +422,27 @@ func set_ui_scale(id: String) -> void:
 	_place_cards()
 
 
+## Sizes the 3D viewport to the window in real pixels and scales its
+## container back down to fit the stretched canvas.
+func _fit_view() -> void:
+	var canvas: Vector2 = size
+	var px: Vector2 = Vector2(get_window().size)
+	if canvas.x <= 0.0 or px.x <= 0.0:
+		return
+	var px_per_unit: float = px.x / canvas.x
+	var vp := view_box.get_child(0) as SubViewport
+	var want := Vector2i(round(canvas.x * px_per_unit), round(canvas.y * px_per_unit))
+	if vp.size != want:
+		vp.size = want
+	view_box.position = Vector2.ZERO
+	view_box.size = Vector2(want)
+	view_box.scale = Vector2.ONE / px_per_unit
+
+
 func _place_cards() -> void:
 	if view_box == null or not is_instance_valid(status_card):
 		return
+	_fit_view()
 	var k := _ui_factor()
 	ui.scale = Vector2(k, k)
 	ui.position = Vector2.ZERO
@@ -1460,6 +1479,7 @@ func set_quality(level: String) -> void:
 	override.save(OVERRIDE_PATH)
 	if view != null:
 		view.set_quality(level)
+		(view_box.get_child(0) as SubViewport).msaa_3d = Viewport.MSAA_4X if level == "high" else Viewport.MSAA_2X
 	var now := RenderingServer.get_current_rendering_method()
 	if (level == "low") != (now == "gl_compatibility"):
 		_flash("Graphics set to %s. Restart the game to switch renderer." % level.capitalize())
