@@ -24,6 +24,7 @@ func _init() -> void:
 		"test_research_job_earns_points",
 		"test_polish_job_fixes_bugs",
 		"test_office_unlock_and_two_studios",
+		"test_office_floors",
 		"test_furniture_placement",
 		"test_desks_limit_hiring",
 		"test_computers_upgrade_by_era",
@@ -259,6 +260,47 @@ func test_office_unlock_and_two_studios() -> void:
 	check(sim.state.games.size() == 2, "two games out")
 	# The office pays rent each month; the garage doesn't.
 	check(float(sim.db.rooms.office.rent_month) > 0.0 and float(sim.db.rooms.garage.rent_month) == 0.0, "only the office has rent")
+
+
+func test_office_floors() -> void:
+	var sim := make_sim()
+	check(sim.next_floor() == 0 and sim.floor_blocker() != "", "no floors to rent before the office")
+	sim.state.cash = 1000000.0
+	sim.state.fans = 100000.0
+	sim.open_office()
+	var office: Dictionary = sim.state.studios[1]
+	check(int(office.floor) == 1 and office.name == "Office", "the office is floor 1")
+	check(sim.next_floor() == 2, "floor 2 is next")
+	sim.state.cash = 10.0
+	check(sim.floor_blocker() != "" and sim.rent_floor() != "", "floor 2 needs money")
+	sim.state.cash = 100000000.0
+	sim.state.fans = 10000000.0
+	var cash: float = sim.state.cash
+	check(sim.rent_floor() == "", "rent floor 2")
+	check(sim.state.cash < cash, "floor lease fee paid")
+	var f2: Dictionary = sim.state.studios[-1]
+	check(f2.kind == "office" and int(f2.floor) == 2 and f2.name == "Office floor 2", "floor 2 is an office floor")
+	check(sim.capacity(int(f2.id)) == sim.capacity(int(office.id)), "a new floor starts like the first")
+	check(sim.placement_error(int(f2.id), "desk", 5.5, 3.5, 0) == "", "floor 2 is the same size as floor 1")
+	check(sim.rent_floor() == "" and sim.rent_floor() == "", "rent floors 3 and 4")
+	check(sim.next_floor() == 0 and sim.rent_floor() != "", "four floors at most")
+	check(sim.office_floors().size() == 4, "four office floors")
+	# Every floor pays rent.
+	var before: float = sim.state.cash
+	sim._month_end()
+	var rent := 4.0 * sim.price(float(sim.db.rooms.office.rent_month))
+	check(before - float(sim.state.cash) >= rent, "each floor pays rent")
+	# Floors survive a save, and older saves get floor numbers.
+	var sim2 := make_sim()
+	check(sim2.from_save(sim.to_save()) == "", "load a save with floors")
+	check(sim2.office_floors().size() == 4 and int(sim2.office_floors()[3].floor) == 4, "floors load back")
+	var old: Dictionary = sim.state.duplicate(true)
+	old.version = 3
+	for st in old.studios:
+		st.erase("floor")
+	var sim3 := make_sim()
+	check(sim3.from_save(JSON.stringify(old)) == "", "load a save from before floors")
+	check(int(sim3.state.studios[0].floor) == 0 and int(sim3.state.studios[1].floor) == 1, "old saves get floor numbers")
 
 
 func test_furniture_placement() -> void:

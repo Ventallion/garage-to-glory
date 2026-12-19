@@ -29,6 +29,10 @@ static func font(weight := "Medium") -> Font:
 		var err := f.load_dynamic_font(FONT_DIR + "Inter-%s.otf" % weight)
 		if err != OK:
 			return ThemeDB.fallback_font
+		# Distance-field glyphs stay sharp when the game screen's UI is scaled.
+		f.multichannel_signed_distance_field = true
+		f.msdf_pixel_range = 12
+		f.msdf_size = 48
 		_fonts[weight] = f
 	return _fonts[weight]
 

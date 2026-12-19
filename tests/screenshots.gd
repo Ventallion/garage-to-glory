@@ -125,6 +125,34 @@ func _initialize() -> void:
 	for c in [main.project_card, main.toast_box, main.status_card]:
 		c.visible = false
 	await shot("13_map")
+	for c in [main.project_card, main.toast_box, main.status_card]:
+		c.visible = true
+	# Office floors: rent two more and furnish floor 2.
+	sim.state.cash = 50000000.0
+	sim.state.fans = 1000000.0
+	main.refresh()
+	press_prefix("Rent floor 2")
+	var f2 := int(sim.state.studios[-1].id)
+	for spot in [[1.0, -2.8], [2.6, -2.8], [-2.0, 1.4]]:
+		sim.buy_furniture(f2, "desk", spot[0], spot[1], 0)
+	for i in 3:
+		if sim.state.candidates.is_empty():
+			sim._refresh_candidates()
+		if not sim.state.candidates.is_empty():
+			sim.hire(int(sim.state.candidates[0].id), f2)
+	main.refresh()
+	press_prefix("Rent floor 3")
+	main.change_floor(-1)
+	await shot("15_floor2")
+	main.change_floor(-1)
+	await shot("16_floor1")
+	main._on_studio_clicked(str(sim.state.studios[0].id))
+	await process_frame
+	main.view._cam_target = Vector3.INF
+	main.view.zoom = 20.0
+	main.view.cam_pivot.position = Vector3(8.0, 3.0, 0.0)
+	main.view._place_camera()
+	await shot("17_floors_from_street")
 	quit(0)
 
 

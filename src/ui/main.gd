@@ -83,6 +83,11 @@ var room_tool := ""            # room type being marked, or ""
 var room_corner := Vector3.INF # first corner of the room being marked
 var room_sel := -1             # id of the selected room, or -1
 var quality := "high"
+## How big the game screen's cards and buttons are, from the Menu.
+const UI_SCALES := [["small", "UI: small", 0.78], ["medium", "UI: medium", 0.9], ["large", "UI: large", 1.05]]
+var ui_scale := "medium"
+## Holds every card over the 3D view, scaled down as a whole.
+var ui: Control
 
 
 func _ready() -> void:
@@ -90,6 +95,7 @@ func _ready() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
 		quality = str(cfg.get_value("graphics", "quality", "high"))
+		ui_scale = str(cfg.get_value("interface", "scale", "medium"))
 	if RenderingServer.get_current_rendering_method() != "forward_plus" and quality != "low":
 		quality = "low"
 	show_start_screen()
@@ -176,6 +182,9 @@ func show_game_screen() -> void:
 	view_box.stretch = true
 	view_box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(view_box)
+	ui = Control.new()
+	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(ui)
 	var vp := SubViewport.new()
 	vp.msaa_3d = Viewport.MSAA_2X
 	vp.handle_input_locally = true
@@ -185,7 +194,7 @@ func show_game_screen() -> void:
 	var st := sim.studio()
 	view.kind = st.kind
 	vp.add_child(view)
-	view.show_map(_map_entries(), st.kind)
+	view.show_map(_map_entries(), str(st.id))
 	view.set_quality(quality)
 	view.floor_hovered.connect(_on_floor_hovered)
 	view.floor_clicked.connect(_on_floor_clicked)
@@ -195,13 +204,13 @@ func show_game_screen() -> void:
 	studio_bar = HBoxContainer.new()
 	studio_bar.position = Vector2(22, 20)
 	studio_bar.add_theme_constant_override("separation", 8)
-	add_child(studio_bar)
-	menu_card = _card(self, 14)
+	ui.add_child(studio_bar)
+	menu_card = _card(ui, 14)
 	menu_card.position = Vector2(22, 74)
 	menu_card.visible = false
 
 	# Top right: the current game.
-	project_card = _card(self, 18)
+	project_card = _card(ui, 18)
 	project_card.custom_minimum_size = Vector2(420, 0)
 	project_card.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	project_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -221,7 +230,7 @@ func show_game_screen() -> void:
 	dock_style.content_margin_top = 10
 	dock_style.content_margin_bottom = 8
 	dock.add_theme_stylebox_override("panel", dock_style)
-	add_child(dock)
+	ui.add_child(dock)
 	menu_row = HBoxContainer.new()
 	menu_row.add_theme_constant_override("separation", 10)
 	dock.add_child(menu_row)
@@ -244,7 +253,7 @@ func show_game_screen() -> void:
 		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		col.add_child(l)
 		side_buttons[m[0]] = b
-	side_card = _card(self, 18)
+	side_card = _card(ui, 18)
 	side_card.custom_minimum_size = Vector2(430, 0)
 	side_card.position = Vector2(22, 74)
 	side_card.visible = false
@@ -255,7 +264,7 @@ func show_game_screen() -> void:
 	left_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	side_scroll.add_child(left_box)
 
-	sales_card = _card(self, 14, 16)
+	sales_card = _card(ui, 14, 16)
 	sales_card.custom_minimum_size = Vector2(360, 0)
 	sales_card.position = Vector2(22, 78)
 	sales_card.visible = false
@@ -264,7 +273,7 @@ func show_game_screen() -> void:
 	sales_card.add_child(sales_box)
 
 	# The bigger menu each round button opens, just above the buttons.
-	hub_card = _card(self, 18)
+	hub_card = _card(ui, 18)
 	hub_card.custom_minimum_size = Vector2(640, 0)
 	hub_card.visible = false
 	hub_box = VBoxContainer.new()
@@ -275,8 +284,8 @@ func show_game_screen() -> void:
 	toast_box = VBoxContainer.new()
 	toast_box.custom_minimum_size = Vector2(380, 0)
 	toast_box.add_theme_constant_override("separation", 8)
-	add_child(toast_box)
-	status_card = _card(self, 16)
+	ui.add_child(toast_box)
+	status_card = _card(ui, 16)
 	status_card.custom_minimum_size = Vector2(380, 0)
 	var srow := HBoxContainer.new()
 	status_card.add_child(srow)
@@ -335,13 +344,13 @@ func show_game_screen() -> void:
 		speeds.add_child(b)
 
 	# Build mode: tools along the top, catalog in the lower left.
-	tool_card = _card(self, 10, 16)
+	tool_card = _card(ui, 10, 16)
 	tool_card.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	tool_card.position.y = 16
 	build_bar = HBoxContainer.new()
 	build_bar.add_theme_constant_override("separation", 8)
 	tool_card.add_child(build_bar)
-	catalog_card = _card(self, 16)
+	catalog_card = _card(ui, 16)
 	catalog_card.custom_minimum_size = Vector2(760, 0)
 	catalog_box = VBoxContainer.new()
 	catalog_card.add_child(catalog_box)
@@ -393,10 +402,33 @@ func _muted(parent: Control, text: String) -> Label:
 
 
 ## Keeps the cards in their corners and short enough to fit the screen.
+## The UI's scale: the player's size choice, made relative to a 1080p screen
+## so the cards take the same share of any screen.
+func _ui_factor() -> float:
+	var base := 0.9
+	for u in UI_SCALES:
+		if u[0] == ui_scale:
+			base = u[2]
+	return clamp(base * size.y / 1080.0, 0.45, 2.0)
+
+
+func set_ui_scale(id: String) -> void:
+	ui_scale = id
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("interface", "scale", id)
+	cfg.save(SETTINGS_PATH)
+	_place_cards()
+
+
 func _place_cards() -> void:
 	if view_box == null or not is_instance_valid(status_card):
 		return
-	var screen := size
+	var k := _ui_factor()
+	ui.scale = Vector2(k, k)
+	ui.position = Vector2.ZERO
+	ui.size = size / k
+	var screen := ui.size
 	status_card.reset_size()
 	status_card.position = Vector2(screen.x - 22 - status_card.size.x, screen.y - 20 - status_card.size.y)
 	toast_box.reset_size()
@@ -450,6 +482,15 @@ func _open_item(open: String) -> void:
 			catalog_tab = "furniture"
 		_set_build(true)
 		return
+	elif open == "floors":
+		side_tab = ""
+		var floors := sim.office_floors()
+		if floors.is_empty():
+			_flash("Office floors come with the office. Lease it first.")
+		else:
+			sim.set_active_studio(int(floors[-1].id))
+			var why := sim.floor_blocker()
+			_flash("Page Up and Page Down switch floors. " + ("Rent the next floor from the top bar." if why == "" else why))
 	else:
 		side_tab = ""
 	refresh()
@@ -987,6 +1028,19 @@ func _refresh_studio_bar() -> void:
 			_flash(err)
 			refresh())
 		studio_bar.add_child(o)
+	if sim.has_office() and sim.next_floor() > 0 and not build_on:
+		var fl := UiTheme.pill(Button.new())
+		fl.text = "Rent floor %d ($%s)" % [sim.next_floor(), sim.money(sim.floor_lease_fee())]
+		var why_floor := sim.floor_blocker()
+		fl.disabled = why_floor != ""
+		fl.tooltip_text = why_floor if why_floor != "" else "Same size as the floor below. Rent $%s a month. It runs as its own team." % sim.money(sim.price(float(sim.db.rooms.office.rent_month)))
+		fl.pressed.connect(func():
+			var err := sim.rent_floor()
+			if err == "":
+				sim.set_active_studio(int(sim.state.studios[-1].id))
+			_flash(err)
+			refresh())
+		studio_bar.add_child(fl)
 	var m := UiTheme.pill(Button.new())
 	m.text = "Menu"
 	m.toggle_mode = true
@@ -1015,6 +1069,13 @@ func _fill_menu() -> void:
 	gfx.selected = QUALITY.find(quality)
 	gfx.item_selected.connect(func(i): set_quality(QUALITY[i]))
 	box.add_child(gfx)
+	var uis := OptionButton.new()
+	for i in UI_SCALES.size():
+		uis.add_item(UI_SCALES[i][1], i)
+		if UI_SCALES[i][0] == ui_scale:
+			uis.selected = i
+	uis.item_selected.connect(func(i): set_ui_scale(UI_SCALES[i][0]))
+	box.add_child(uis)
 	var quit_btn := Button.new()
 	quit_btn.text = "Quit to title"
 	quit_btn.pressed.connect(func(): show_start_screen())
@@ -1200,17 +1261,17 @@ func _map_entries() -> Array:
 		var who := []
 		for p in sim.staff_in(int(st.id)):
 			who.append(int(p.get("desk", -1)))
-		out.append({"kind": st.kind, "layout": st.layout, "who": who, "computer": sim.state.computer,
+		out.append({"key": str(st.id), "kind": st.kind, "floor": int(st.get("floor", 0)), "layout": st.layout, "who": who, "computer": sim.state.computer,
 			"rooms": st.rooms, "awards": sim.state.awards})
 	return out
 
 
 ## Clicking another building on the map switches to it (not while building).
-func _on_studio_clicked(studio_kind: String) -> void:
+func _on_studio_clicked(studio_key: String) -> void:
 	if build_on:
 		return
 	for st in sim.state.studios:
-		if st.kind == studio_kind:
+		if str(st.id) == studio_key:
 			sim.set_active_studio(int(st.id))
 			room_sel = -1
 			refresh()
@@ -1219,7 +1280,7 @@ func _on_studio_clicked(studio_kind: String) -> void:
 
 func _refresh_view() -> void:
 	var st := sim.studio()
-	view.show_map(_map_entries(), st.kind)
+	view.show_map(_map_entries(), str(st.id))
 	view.set_overlay(build_on)
 	if build_index >= 0 and build_index < st.layout.size():
 		var f: Dictionary = st.layout[build_index]
@@ -1353,13 +1414,37 @@ func _build_note(text: String) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not build_on or not (event is InputEventKey) or not event.pressed or event.echo:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	if not build_on and event.keycode in [KEY_PAGEUP, KEY_PAGEDOWN]:
+		change_floor(1 if event.keycode == KEY_PAGEUP else -1)
+		return
+	if not build_on:
 		return
 	if event.keycode == KEY_R:
 		_turn()
 	elif event.keycode == KEY_ESCAPE:
 		_cancel_build()
 		refresh()
+
+
+## Page Up / Page Down: the office floor above or below, as in a dollhouse.
+## From the garage, Page Up goes to the office's ground floor.
+func change_floor(step: int) -> void:
+	var floors := sim.office_floors()
+	if floors.is_empty() or build_on:
+		return
+	var cur := sim.studio()
+	var at := -1
+	for i in floors.size():
+		if int(floors[i].id) == int(cur.id):
+			at = i
+	var to: int = (0 if step > 0 else -1) if at < 0 else clampi(at + step, 0, floors.size() - 1)
+	if to < 0 or to == at:
+		return
+	sim.set_active_studio(int(floors[to].id))
+	room_sel = -1
+	refresh()
 
 
 ## Saves the graphics setting. Medium and High switch at once; Low also asks

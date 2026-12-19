@@ -132,11 +132,37 @@ func _initialize() -> void:
 	press("Done building")
 	await process_frame
 	# The map: clicking the garage's lot switches to it, and back.
-	main._on_studio_clicked("garage")
+	var gid := str(main.sim.state.studios[0].id)
+	var oid := str(main.sim.state.studios[1].id)
+	main._on_studio_clicked(gid)
 	await process_frame
 	expect(main.sim.studio().kind == "garage" and main.view.kind == "garage", "clicking the garage on the map switches to it")
-	expect(main.view._studios.has("office"), "the office stays on the map")
-	main._on_studio_clicked("office")
+	expect(main.view._studios.has(oid), "the office stays on the map")
+	main._on_studio_clicked(oid)
+	await process_frame
+	# Office floors: rent floor 2, which stacks on the office; Page Up/Down
+	# switch floors and floors above the one on screen are hidden.
+	main.sim.state.cash = 5000000.0
+	main.sim.state.fans = 1000000.0
+	main.refresh()
+	press_prefix("Rent floor 2")
+	await process_frame
+	var f2: Dictionary = main.sim.state.studios[-1]
+	expect(int(f2.floor) == 2 and main.sim.studio().id == f2.id, "floor 2 rented and shown")
+	expect(main.view.kind == "office" and main.view._studios[str(f2.id)].root.position.y > 3.0, "floor 2 sits above floor 1")
+	expect(main.view._studios[oid].shell.visible and not main.view._studios[str(f2.id)].shell.visible, "floor 1 is walled in below floor 2, floor 2 is cut away")
+	main.change_floor(-1)
+	await process_frame
+	expect(int(main.sim.studio().id) == int(oid), "Page Down goes to floor 1")
+	expect(not main.view._studios[oid].shell.visible, "floor 1 is cut away when it is on screen")
+	expect(not main.view._studios[str(f2.id)].root.visible, "floor 2 is hidden while floor 1 is on screen")
+	main.change_floor(1)
+	await process_frame
+	expect(int(main.sim.studio().id) == int(f2.id) and main.view._studios[str(f2.id)].root.visible, "Page Up goes back to floor 2")
+	main._on_studio_clicked(gid)
+	await process_frame
+	expect(main.view._studios[str(f2.id)].root.visible, "every floor shows from the garage")
+	main._on_studio_clicked(oid)
 	await process_frame
 	main.set_quality("medium")
 	main.set_quality("high")

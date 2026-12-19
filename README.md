@@ -17,7 +17,7 @@ This is **slice 0.2**: the core loop over a full-screen 3D view of your studio, 
 - **Build:** before each of the 3 phases, use the sliders to split effort across that phase's three areas. Different genres need different areas.
 - **Release:** polish to remove bugs, or release now. Four outlets review it, and the screen shows every reason behind the score.
 - **Team:** each person works as Design & Tech, Design, Tech, Polish (fixes bugs as you go) or Research (earns research points every week). Specialists get a bonus on their best skill.
-- **Studios:** the garage has 3 desks. With enough cash and fans you can lease an office (up to 6 desks, monthly rent). The garage stays open, so two teams can make two games at once. Move people between studios from the Team panel.
+- **Studios:** the garage has 3 desks. With enough cash and fans you can lease an office (up to 6 desks, monthly rent). The garage stays open, so two teams can make two games at once. Move people between studios from the Team panel. Once the office is yours you can rent the floors above it, one at a time (four floors in all, each the same size, each its own team with its own rent). Page Up and Page Down switch floors; the floors above the one on screen are hidden, dollhouse style.
 - **Build mode:** buy desks and furniture, see a green or red preview of where it goes, click an item to move it, press R to turn it, or sell it. Every desk gets the current era's computer, and computers upgrade by themselves.
 - **Grow:** research points from each release unlock topics, a new genre, medium-sized games, marketing and tools.
 - **Graphics:** Low, Medium or High in the top bar. Low switches to the OpenGL renderer after a restart.

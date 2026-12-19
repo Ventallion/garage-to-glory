@@ -134,16 +134,15 @@ func _build() -> void:
 		var w := _rng.randf_range(6.0, 9.0)
 		houses.append([x + w / 2.0, w])
 		x += w + _rng.randf_range(2.5, 5.0)
-	var n := 0
 	for h in houses:
-		n += 1
-		var kind := "block" if n % 7 == 3 else ("shop" if n % 4 == 1 else "house")
-		_building(Vector3(h[0], 0, 22.0 + _rng.randf_range(0.0, 2.0)), h[1], kind, PI)
+		# The camera looks across this row, so it stays low: no office blocks.
+		var kind := _zone_kind(h[0])
+		_building(Vector3(h[0], 0, 22.0 + _rng.randf_range(0.0, 2.0)), h[1], "shop" if kind == "block" else kind, PI, true)
 	x = lo
 	while x < hi:
 		var w := _rng.randf_range(6.0, 8.5)
 		if _free(x + w / 2.0, -16.0, 3.0) and _free(x, -16.0, 1.0) and _free(x + w, -16.0, 1.0):
-			_building(Vector3(x + w / 2.0, 0, -19.0), w, "house", 0.0)
+			_building(Vector3(x + w / 2.0, 0, -19.0), w, _zone_kind(x + w / 2.0), 0.0)
 		x += w + _rng.randf_range(3.0, 6.0)
 	# Hedges and flower beds round each studio lot.
 	for r in keep_out:
@@ -180,6 +179,21 @@ func _build() -> void:
 	_spawn_cars()
 
 
+## Where homes give way to shops, and shops to offices, along the street.
+var homes_until := -4.0
+var offices_from := 1.0
+
+
+## The street grows up as you pan: homes round the garage, a few shops,
+## then office blocks round the office (and, later, rival studios).
+func _zone_kind(x: float) -> String:
+	if x < homes_until:
+		return "shop" if _rng.randf() < 0.12 else "house"
+	if x < offices_from:
+		return "shop"
+	return "shop" if _rng.randf() < 0.2 else "block"
+
+
 var _footprints: Array = []
 
 
@@ -191,7 +205,7 @@ func _near_building(x: float, z: float) -> bool:
 
 
 ## A house, shop or office block, its front facing the street (yaw).
-func _building(pos: Vector3, w: float, kind: String, yaw: float) -> void:
+func _building(pos: Vector3, w: float, kind: String, yaw: float, low := false) -> void:
 	var d := 7.0 if kind != "block" else 9.0
 	_footprints.append(Rect2(pos.x - w / 2.0 - 1.0, pos.z - d / 2.0 - 1.0, w + 2.0, d + 2.0))
 	var basis := Basis(Vector3.UP, yaw)
@@ -200,7 +214,7 @@ func _building(pos: Vector3, w: float, kind: String, yaw: float) -> void:
 	var h := 3.2
 	if kind == "block":
 		h = _rng.randf_range(7.5, 11.0)
-	elif kind == "house" and _rng.randf() < 0.4:
+	elif kind == "house" and not low and _rng.randf() < 0.4:
 		h = 5.6
 	_put(_cube, pos + Vector3(0, h / 2.0, 0), Vector3(w, h, d), wall, yaw)
 	if kind == "house":
