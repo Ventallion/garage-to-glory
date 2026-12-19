@@ -84,6 +84,7 @@ var _env: Environment
 var quality := "high"
 var t := 0.0
 var _dragging := false
+var _panning := false
 
 var _mats := {}
 var _meshes := {}
@@ -104,24 +105,89 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- public
 
-## Rebuilds the room and its furniture. `layout` is the sim's list of
-## {item, x, z, rot}; the first `count` desks get a person.
-## Rebuilds the room and its furniture. `room_layout` is the sim's list of
-## {uid, item, x, z, rot}; `who` is either how many desks have a person (the
-## first ones) or the uids of the desks people sit at. `room_list` holds the
-## marked rooms ({type, rect, walls}) and `award_list` the awards won.
+## The studio map: every building sits on its own lot along one street, and
+## the camera pans across. Lot centres, in metres.
+const LOTS := {"garage": Vector3(-11.0, 0, 0), "office": Vector3(8.0, 0, 0)}
+## Empty lots further along, for studios that come later (manga, anime, film).
+const EMPTY_LOTS := [Vector3(27.0, 0, 0), Vector3(44.0, 0, 0)]
+## How far the camera may pan, in x.
+const MAP_X := Vector2(-18.0, 50.0)
+
+signal studio_clicked(kind: String)
+
+## Built studios by kind: their root node and the arrays that belong to it.
+var _studios: Dictionary = {}
+var _ground: Node3D
+var _cam_target := Vector3.INF
+var _focused_once := false
+
+
+## Builds the whole map. `entries` holds one Dictionary per studio the player
+## has: {kind, layout, who, computer, rooms, awards}. Studios whose data did
+## not change are kept; `active` is the one build mode and clicks act on.
+func show_map(entries: Array, active: String) -> void:
+	var prev_kind := kind
+	if _ground == null:
+		_build_ground()
+	var seen := {}
+	for e in entries:
+		seen[e.kind] = true
+		var old: Dictionary = _studios.get(e.kind, {})
+		if not old.is_empty() and old.layout == e.layout and old.computer == e.computer and old.rooms == e.get("rooms", []) and old.awards == e.get("awards", []):
+			_activate(e.kind)
+			set_occupied(e.who)
+			continue
+		_build_studio(e)
+	for k in _studios.keys():
+		if not seen.has(k):
+			_studios[k].root.queue_free()
+			_studios.erase(k)
+	_update_lot_signs()
+	_activate(active)
+	if (prev_kind != active or not _focused_once) and cam_pivot != null:
+		focus(active, not _focused_once)
+		_focused_once = true
+
+
+## Shows only one studio (used by the demo and screenshot scripts).
 func show_studio(room_kind: String, room_layout: Array, who: Variant, computer_name: String, room_list: Array = [], award_list: Array = []) -> void:
-	var same_room := room_kind == kind
-	kind = room_kind
-	layout = room_layout.duplicate(true)
-	rooms = room_list.duplicate(true)
-	awards = award_list.duplicate(true)
-	computer = computer_name
-	if _root != null:
-		_root.queue_free()
-		remove_child(_root)
+	show_map([{"kind": room_kind, "layout": room_layout, "who": who, "computer": computer_name, "rooms": room_list, "awards": award_list}], room_kind)
+
+
+## Same studio, new furniture, rooms, awards or people.
+func refresh_layout(room_layout: Array, who: Variant, computer_name: String, room_list: Array = [], award_list: Array = []) -> void:
+	var entries := []
+	for k in _studios:
+		var st: Dictionary = _studios[k]
+		if k == kind:
+			entries.append({"kind": k, "layout": room_layout, "who": who, "computer": computer_name, "rooms": room_list, "awards": award_list})
+		else:
+			entries.append({"kind": k, "layout": st.layout, "who": st.occupied, "computer": st.computer, "rooms": st.rooms, "awards": st.awards})
+	show_map(entries, kind)
+
+
+## Moves the camera to a studio's lot.
+func focus(studio_kind: String, instant := false) -> void:
+	var c: Array = CAMERA.get(studio_kind, CAMERA.garage)
+	_cam_target = LOTS.get(studio_kind, Vector3.ZERO) + c[0]
+	zoom = c[1]
+	if instant:
+		cam_pivot.position = _cam_target
+	_place_camera()
+
+
+func _build_studio(e: Dictionary) -> void:
+	if _studios.has(e.kind):
+		_studios[e.kind].root.queue_free()
+		_studios.erase(e.kind)
+	kind = e.kind
+	layout = e.layout.duplicate(true)
+	rooms = e.get("rooms", []).duplicate(true)
+	awards = e.get("awards", []).duplicate(true)
+	computer = e.computer
 	_root = Node3D.new()
-	_root.name = "Room"
+	_root.name = "Studio_" + kind
+	_root.position = LOTS.get(kind, Vector3.ZERO)
 	add_child(_root)
 	people = []
 	screens = []
@@ -148,21 +214,111 @@ func show_studio(room_kind: String, room_layout: Array, who: Variant, computer_n
 	_root.add_child(_overlay_root)
 	for room in rooms:
 		_build_room_overlay(room)
-	set_overlay(overlay_on)
-	set_occupied(who)
-	if not same_room and cam_pivot != null:
-		cam_pivot.position = CAMERA[kind][0]
-		zoom = CAMERA[kind][1]
-		_place_camera()
+	_studios[kind] = {"root": _root, "people": people, "screens": screens, "desk_uids": desk_uids,
+		"signs": _signs, "overlay": _overlay_root, "layout": layout, "rooms": rooms, "awards": awards,
+		"computer": computer, "occupied": e.who}
+	set_occupied(e.who)
+	_overlay_root.visible = false
+	for sign in _signs:
+		sign.visible = true
 
 
-## Same room, new furniture, rooms, awards or people. Only people changing
-## is cheap; anything else rebuilds the room's nodes.
-func refresh_layout(room_layout: Array, who: Variant, computer_name: String, room_list: Array = [], award_list: Array = []) -> void:
-	if room_layout == layout and computer_name == computer and room_list == rooms and award_list == awards:
-		set_occupied(who)
+## Points build mode, people and overlays at one studio.
+func _activate(k: String) -> void:
+	if not _studios.has(k):
 		return
-	show_studio(kind, room_layout, who, computer_name, room_list, award_list)
+	# The overlay only shows on the studio being built in.
+	if _overlay_root != null and is_instance_valid(_overlay_root) and kind != k:
+		_overlay_root.visible = false
+		for sign in _signs:
+			sign.visible = true
+	var st: Dictionary = _studios[k]
+	kind = k
+	_root = st.root
+	people = st.people
+	screens = st.screens
+	desk_uids = st.desk_uids
+	_signs = st.signs
+	_overlay_root = st.overlay
+	layout = st.layout
+	rooms = st.rooms
+	awards = st.awards
+	computer = st.computer
+	occupied = st.occupied
+	set_overlay(overlay_on)
+
+
+## Grass, a street along the front, a lot for each studio and the empty lots.
+func _build_ground() -> void:
+	_ground = Node3D.new()
+	_ground.name = "Ground"
+	add_child(_ground)
+	var grass := _mat(Color("b7cf9f"), 0.95)
+	var road := _mat(Color("8e939b"), 0.9)
+	var walk := _mat(Color("d9d2c4"), 0.9)
+	var line := _mat(Color("f2efe6"), 0.6)
+	var width: float = MAP_X.y - MAP_X.x + 120.0
+	var mid: float = (MAP_X.x + MAP_X.y) / 2.0
+	_box(Vector3(width, 0.1, 110.0), Vector3(mid, -0.3, 0), grass, _ground, 0.0)
+	_box(Vector3(width, 0.1, 2.0), Vector3(mid, -0.24, 7.2), walk, _ground, 0.0)
+	_box(Vector3(width, 0.1, 6.0), Vector3(mid, -0.26, 11.2), road, _ground, 0.0)
+	var x: float = MAP_X.x - 60.0
+	while x < MAP_X.y + 60.0:
+		_box(Vector3(1.6, 0.02, 0.18), Vector3(x, -0.2, 11.2), line, _ground, 0.0)
+		x += 3.6
+	# A paved lot under each building and each empty plot.
+	for k in LOTS:
+		var b: Array = db.rooms[k].bounds if db != null else [-4, -3, 4, 3]
+		var pad := 1.2
+		var lot_pos: Vector3 = LOTS[k]
+		_box(Vector3(b[2] - b[0] + pad * 2, 0.1, b[3] - b[1] + pad * 2), lot_pos + Vector3((b[0] + b[2]) / 2.0, -0.22, (b[1] + b[3]) / 2.0), walk, _ground, 0.05)
+		# A path from the street to the building.
+		_box(Vector3(1.4, 0.1, 6.0 - b[3]), lot_pos + Vector3(0, -0.215, (b[3] + 6.2) / 2.0), walk, _ground, 0.0)
+	for e in EMPTY_LOTS:
+		_box(Vector3(12.0, 0.1, 9.0), e + Vector3(0, -0.23, -0.5), _mat(Color("c8d8b2"), 0.95), _ground, 0.05)
+		var post := _mat(Color("8a6a4c"), 0.7)
+		_box(Vector3(0.1, 1.2, 0.1), e + Vector3(-0.6, 0.4, 3.6), post, _ground, 0.01)
+		_box(Vector3(0.1, 1.2, 0.1), e + Vector3(0.6, 0.4, 3.6), post, _ground, 0.01)
+		_box(Vector3(1.6, 0.7, 0.06), e + Vector3(0, 1.1, 3.62), _mat(Color("fbf6ee"), 0.6), _ground, 0.02)
+		var l := Label3D.new()
+		l.text = "LOT FOR SALE\nlater: media studios"
+		l.font_size = 40
+		l.pixel_size = 0.004
+		l.modulate = Color("2f3a4a")
+		l.position = e + Vector3(0, 1.1, 3.66)
+		_ground.add_child(l)
+	# Trees between lots, so the street feels lived in.
+	for tx in [-24.0, -16.0, -2.0, 12.0, 20.0, 35.5, 52.0]:
+		_cyl(0.12, 0.15, 1.4, Vector3(tx, 0.4, 15.6), _mat(Color("8a6a4c"), 0.8), _ground, 10)
+		_sphere(1.0, Vector3(tx, 1.9, 15.6), _mat(Color("8fb486"), 0.9), _ground)
+
+
+var _lot_signs: Dictionary = {}
+
+## A "for lease" sign on the office lot until the office is leased.
+func _update_lot_signs() -> void:
+	for k in LOTS:
+		var has: bool = _studios.has(k)
+		if not has and not _lot_signs.has(k):
+			var holder := Node3D.new()
+			holder.position = LOTS[k]
+			_ground.add_child(holder)
+			var b: Array = db.rooms[k].bounds if db != null else [-4, -3, 4, 3]
+			_box(Vector3(b[2] - b[0], 0.08, b[3] - b[1]), Vector3((b[0] + b[2]) / 2.0, -0.12, (b[1] + b[3]) / 2.0), _mat(Color("c8d8b2"), 0.95), holder, 0.05)
+			var l := Label3D.new()
+			l.text = "OFFICE FOR LEASE"
+			l.font_size = 64
+			l.pixel_size = 0.006
+			l.outline_size = 10
+			l.modulate = Color("fbf6ee")
+			l.outline_modulate = Color(0.1, 0.12, 0.18, 0.6)
+			l.rotation_degrees = Vector3(-90, 0, 0)
+			l.position = Vector3(0, 0.02, 0)
+			holder.add_child(l)
+			_lot_signs[k] = holder
+		elif has and _lot_signs.has(k):
+			_lot_signs[k].queue_free()
+			_lot_signs.erase(k)
 
 
 ## Shows people at desks: an int fills the first desks, an Array lists the
@@ -552,12 +708,15 @@ func _build_environment() -> void:
 	env.ssao_enabled = fplus
 	env.ssao_radius = 0.6
 	env.ssao_intensity = 2.5
-	# Forward+ only: bounced light (SSIL + SDFGI) and screen-space reflections,
+	# Forward+ only: bounced light (SSIL) and screen-space reflections,
 	# so light from the window and screens spills onto nearby surfaces.
 	env.ssil_enabled = fplus
 	env.ssil_radius = 3.0
 	env.ssil_intensity = 1.2
-	env.sdfgi_enabled = fplus
+	# SDFGI is off: its cascades are centred on the camera, which sits 20 m back
+	# from the map, and that drew a hard horizontal band across the grass.
+	# SSIL still gives the bounced light indoors.
+	env.sdfgi_enabled = false
 	env.sdfgi_use_occlusion = true
 	env.sdfgi_bounce_feedback = 0.5
 	env.sdfgi_energy = 0.8
@@ -583,7 +742,7 @@ func _build_environment() -> void:
 	sun.light_energy = 1.05
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.0
-	sun.directional_shadow_max_distance = 30.0
+	sun.directional_shadow_max_distance = 90.0
 	add_child(sun)
 
 	# Soft shadowless fill from the camera side, so nothing sinks into darkness.
@@ -902,13 +1061,13 @@ func _add_leg_ik(sk: Skeleton3D) -> void:
 
 func _build_camera() -> void:
 	cam_pivot = Node3D.new()
-	cam_pivot.position = CAMERA.get(kind, CAMERA.garage)[0]
+	cam_pivot.position = LOTS.get(kind, LOTS.garage) + CAMERA.get(kind, CAMERA.garage)[0]
 	add_child(cam_pivot)
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = zoom
 	camera.near = 0.1
-	camera.far = 100.0
+	camera.far = 400.0
 	cam_pivot.add_child(camera)
 	_place_camera()
 
@@ -929,6 +1088,33 @@ func _process(delta: float) -> void:
 	if abs(yaw - target_yaw) > 0.01:
 		yaw = lerp(yaw, target_yaw, min(delta * 8.0, 1.0))
 		_place_camera()
+	if cam_pivot == null:
+		return
+	# Pan along the street with A/D or the arrow keys.
+	var pan := 0.0
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+		pan -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		pan += 1.0
+	if pan != 0.0:
+		_cam_target = Vector3.INF
+		_pan(pan * delta * zoom * 1.2)
+	if _cam_target != Vector3.INF:
+		cam_pivot.position = cam_pivot.position.lerp(_cam_target, min(delta * 6.0, 1.0))
+		if cam_pivot.position.distance_to(_cam_target) < 0.01:
+			cam_pivot.position = _cam_target
+			_cam_target = Vector3.INF
+
+
+## Moves the camera sideways along the street, in screen terms.
+func _pan(amount: float) -> void:
+	var right := camera.global_transform.basis.x
+	right.y = 0.0
+	right = right.normalized()
+	var p := cam_pivot.position + right * amount
+	p.x = clamp(p.x, MAP_X.x, MAP_X.y)
+	p.z = clamp(p.z, -4.0, 6.0)
+	cam_pivot.position = p
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -939,24 +1125,44 @@ func _unhandled_input(event: InputEvent) -> void:
 			set_yaw(target_yaw + 40.0)
 	elif event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			zoom = clamp(zoom - 0.6, 5.0, 14.0)
+			zoom = clamp(zoom - 0.6, 5.0, 26.0)
 			_place_camera()
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			zoom = clamp(zoom + 0.6, 5.0, 14.0)
+			zoom = clamp(zoom + 0.6, 5.0, 26.0)
 			_place_camera()
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
 			_dragging = event.pressed
+		elif event.button_index == MOUSE_BUTTON_MIDDLE:
+			_panning = event.pressed
 		elif event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			var p := floor_point(event.position)
-			if p != Vector3.INF:
-				floor_clicked.emit(p, MOUSE_BUTTON_LEFT)
+			var w := floor_point(event.position)
+			if w == Vector3.INF:
+				return
+			var other := lot_at(w)
+			if other != "" and other != kind:
+				studio_clicked.emit(other)
+				return
+			floor_clicked.emit(w - _root.position, MOUSE_BUTTON_LEFT)
 	elif event is InputEventMouseMotion:
 		if _dragging:
 			set_yaw(target_yaw - event.relative.x * 0.3, true)
+		elif _panning:
+			_cam_target = Vector3.INF
+			_pan(-event.relative.x * zoom / 600.0)
 		else:
-			var p := floor_point(event.position)
-			if p != Vector3.INF:
-				floor_hovered.emit(p)
+			var w := floor_point(event.position)
+			if w != Vector3.INF and _root != null:
+				floor_hovered.emit(w - _root.position)
+
+
+## The studio whose lot holds a world point, or "".
+func lot_at(w: Vector3) -> String:
+	for k in _studios:
+		var b: Array = db.rooms[k].bounds
+		var l: Vector3 = w - LOTS[k]
+		if l.x >= b[0] - 1.0 and l.x <= b[2] + 1.0 and l.z >= b[1] - 1.0 and l.z <= b[3] + 1.0:
+			return k
+	return ""
 
 
 # ---------------------------------------------------------------- graphics
@@ -968,7 +1174,7 @@ func set_quality(level: String) -> void:
 	var fplus := RenderingServer.get_current_rendering_method() == "forward_plus"
 	var high := fplus and level == "high"
 	_env.ssil_enabled = high
-	_env.sdfgi_enabled = high
+	_env.sdfgi_enabled = false
 	_env.ssr_enabled = high
 	_env.ssao_enabled = fplus and level != "low"
 	_env.glow_enabled = level != "low"

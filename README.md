@@ -2,7 +2,7 @@
 
 A game studio tycoon for PC and Steam. You start in a garage in 1972 and build a studio, and later a franchise and media empire, up to 2026.
 
-This is **slice 0.2**: the core loop with placeholder screens around a 3D view of your studio. You plan a game, build it in three phases, get it reviewed, watch it sell, and do it again. You give each person a job, lease an office when you can afford it, keep the garage running as a second team, and arrange both rooms in build mode.
+This is **slice 0.2**: the core loop over a full-screen 3D view of your studio, with corner menus in a soft, clean style. You plan a game, build it in three phases, get it reviewed, watch it sell, and do it again. You give each person a job, lease an office when you can afford it, keep the garage running as a second team, and arrange both rooms in build mode.
 
 ## Open it in Godot
 
@@ -31,7 +31,8 @@ This is **slice 0.2**: the core loop with placeholder screens around a 3D view o
 | `assets/quaternius/` | CC0 low-poly people by Quaternius, placeholders until the final character art |
 | `data/` | Topics, genres, platforms, review outlets, research, balance numbers and the inflation table, all JSON, so mods can change them |
 | `src/sim/` | The rules of the game, with no UI. `simulation.gd` holds the whole game state as one dictionary that saves to JSON |
-| `src/ui/` | Placeholder screens built from plain Godot controls |
+| `src/ui/` | Screens built in code: `main.gd` (corner menus, build catalog) and `ui_theme.gd` (colours, Inter font, cards) |
+| `assets/fonts/inter/` | Inter font, SIL Open Font License (`OFL.txt`) |
 | `src/view3d/` | The 3D studio view: garage and office rooms, furniture and era computers, built from the sim's layout |
 | `tests/` | Headless tests, a UI click-through, bot playtests and a screenshot tool |
 

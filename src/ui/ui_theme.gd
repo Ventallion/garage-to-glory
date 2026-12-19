@@ -1,0 +1,177 @@
+extends RefCounted
+## The game's soft, clean UI look: cream cards with round corners and soft
+## shadows, a teal accent, and the Inter font (SIL Open Font License,
+## assets/fonts/inter/OFL.txt). Everything is built in code so screens and
+## tests need no imported theme resource.
+
+const INK := Color("2f3a4a")
+const MUTED := Color("6b7686")
+const CARD := Color("fbf6ee")
+const SOFT := Color("efe6d7")
+const LINE := Color("e7ddcd")
+const ACCENT := Color("3fa7a0")
+const CORAL := Color("f0806a")
+const GOLD := Color("e0a21c")
+const LILAC := Color("9a7fd9")
+const SKY := Color("7fa6d9")
+const BAD := Color("d0574a")
+const GOOD := Color("2f8f62")
+
+const FONT_DIR := "res://assets/fonts/inter/"
+
+static var _fonts: Dictionary = {}
+
+
+## Inter at a weight: "Regular", "Medium", "SemiBold", "Bold" or "ExtraBold".
+static func font(weight := "Medium") -> Font:
+	if not _fonts.has(weight):
+		var f := FontFile.new()
+		var err := f.load_dynamic_font(FONT_DIR + "Inter-%s.otf" % weight)
+		if err != OK:
+			return ThemeDB.fallback_font
+		_fonts[weight] = f
+	return _fonts[weight]
+
+
+static func box(bg: Color, radius := 12, pad := Vector2(14, 9), shadow := 0) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.set_corner_radius_all(radius)
+	s.content_margin_left = pad.x
+	s.content_margin_right = pad.x
+	s.content_margin_top = pad.y
+	s.content_margin_bottom = pad.y
+	s.anti_aliasing = true
+	if shadow > 0:
+		s.shadow_color = Color(0.08, 0.1, 0.16, 0.28)
+		s.shadow_size = shadow
+		s.shadow_offset = Vector2(0, 4)
+	return s
+
+
+## Card background for floating panels.
+static func card(pad := 18, radius := 18) -> StyleBoxFlat:
+	return box(CARD, radius, Vector2(pad, pad - 2), 14)
+
+
+static func make() -> Theme:
+	var t := Theme.new()
+	t.default_font = font("Medium")
+	t.default_font_size = 15
+	for type in ["Label", "Button", "OptionButton", "LineEdit", "CheckBox", "RichTextLabel", "PopupMenu"]:
+		t.set_color("font_color", type, INK)
+	t.set_color("default_color", "RichTextLabel", INK)
+	t.set_font("bold_font", "RichTextLabel", font("Bold"))
+	t.set_stylebox("panel", "PanelContainer", card())
+
+	# Buttons: soft beige, teal when pressed or toggled on.
+	for type in ["Button", "OptionButton"]:
+		t.set_stylebox("normal", type, box(SOFT))
+		t.set_stylebox("hover", type, box(SOFT.lightened(0.35)))
+		t.set_stylebox("pressed", type, box(ACCENT))
+		t.set_stylebox("hover_pressed", type, box(ACCENT.lightened(0.1)))
+		t.set_stylebox("disabled", type, box(Color(SOFT, 0.55)))
+		t.set_stylebox("focus", type, StyleBoxEmpty.new())
+		t.set_color("font_hover_color", type, INK)
+		t.set_color("font_pressed_color", type, Color.WHITE)
+		t.set_color("font_hover_pressed_color", type, Color.WHITE)
+		t.set_color("font_focus_color", type, INK)
+		t.set_color("font_disabled_color", type, Color(INK, 0.4))
+		t.set_font("font", type, font("SemiBold"))
+	t.set_color("font_hover_color", "PopupMenu", ACCENT)
+	t.set_stylebox("panel", "PopupMenu", box(CARD, 12, Vector2(8, 8), 10))
+	t.set_stylebox("hover", "PopupMenu", box(SOFT, 8))
+
+	t.set_stylebox("normal", "LineEdit", box(Color.WHITE, 10, Vector2(12, 8)))
+	t.set_stylebox("focus", "LineEdit", box(Color.WHITE, 10, Vector2(12, 8)))
+	t.set_color("font_placeholder_color", "LineEdit", Color(INK, 0.4))
+	t.set_color("caret_color", "LineEdit", INK)
+
+	var track := box(LINE, 6, Vector2.ZERO)
+	track.content_margin_top = 5
+	track.content_margin_bottom = 5
+	t.set_stylebox("background", "ProgressBar", track)
+	t.set_stylebox("fill", "ProgressBar", box(ACCENT, 6, Vector2.ZERO))
+	t.set_color("font_color", "ProgressBar", Color(0, 0, 0, 0))
+	t.set_stylebox("slider", "HSlider", track)
+	t.set_stylebox("grabber_area", "HSlider", box(ACCENT, 6, Vector2(0, 5)))
+	t.set_stylebox("grabber_area_highlight", "HSlider", box(ACCENT.lightened(0.15), 6, Vector2(0, 5)))
+	t.set_icon("grabber", "HSlider", knob(ACCENT))
+	t.set_icon("grabber_highlight", "HSlider", knob(ACCENT.lightened(0.15)))
+	t.set_stylebox("panel", "TooltipPanel", box(INK, 8, Vector2(10, 6)))
+	t.set_color("font_color", "TooltipLabel", CARD)
+	t.set_constant("separation", "VBoxContainer", 8)
+	t.set_constant("separation", "HBoxContainer", 8)
+	return t
+
+
+## A round slider knob.
+static func knob(c: Color) -> ImageTexture:
+	return svg_texture('<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><circle cx="11" cy="11" r="9" fill="#%s" stroke="#fbf6ee" stroke-width="3"/></svg>' % c.to_html(false))
+
+
+static func svg_texture(svg: String, scale := 1.0) -> ImageTexture:
+	var img := Image.new()
+	img.load_svg_from_string(svg, scale)
+	return ImageTexture.create_from_image(img)
+
+
+## Menu icons, drawn white, as textures.
+const ICONS := {
+	"build": '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M4 20l9-9"/><path d="M11 5l4-2 6 6-2 4-3-3-2 2-3-3 2-2z" fill="#fff"/></svg>',
+	"team": '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="#fff"><circle cx="9" cy="8" r="3.5"/><circle cx="17" cy="9" r="2.8"/><path d="M2 20c0-4 3-6.5 7-6.5s7 2.5 7 6.5z"/><path d="M15 14c3.5 0 7 1.5 7 5.5h-5c0-2-.8-4-2-5.5z"/></svg>',
+	"games": '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="#fff"><rect x="2" y="7" width="20" height="11" rx="5"/><circle cx="16" cy="11" r="1.4" fill="#9a7fd9"/><circle cx="18.5" cy="13.5" r="1.4" fill="#9a7fd9"/><rect x="6" y="11.6" width="5" height="1.8" fill="#9a7fd9"/><rect x="7.6" y="10" width="1.8" height="5" fill="#9a7fd9"/></svg>',
+	"research": '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="#fff"><path d="M9 2h6v2h-1v5l6 10c.6 1.2-.2 3-1.6 3H5.6C4.2 22 3.4 20.2 4 19l6-10V4H9z"/></svg>',
+	"money": '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#fff"/><path d="M14.8 8.6c-.6-.8-1.6-1.2-2.8-1.2-1.6 0-2.8.8-2.8 2.1 0 3 5.8 1.6 5.8 4.6 0 1.4-1.3 2.3-3 2.3-1.3 0-2.4-.5-3-1.4M12 5.6v12.8" stroke="#e0a21c" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
+	"news": '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="#fff"><rect x="3" y="4" width="18" height="16" rx="3"/><rect x="6" y="8" width="12" height="2" fill="#7fa6d9"/><rect x="6" y="12" width="8" height="2" fill="#7fa6d9"/></svg>',
+}
+
+
+static func icon(name: String) -> ImageTexture:
+	return svg_texture(ICONS[name])
+
+
+## A round, coloured icon button for the corner menu.
+static func round_button(name: String, color: Color) -> Button:
+	var b := Button.new()
+	b.icon = icon(name)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.custom_minimum_size = Vector2(58, 58)
+	b.toggle_mode = true
+	var n := box(color, 29, Vector2(14, 14), 8)
+	b.add_theme_stylebox_override("normal", n)
+	b.add_theme_stylebox_override("hover", box(color.lightened(0.12), 29, Vector2(14, 14), 10))
+	var on := box(color.darkened(0.12), 29, Vector2(14, 14), 4)
+	on.border_color = CARD
+	on.set_border_width_all(3)
+	b.add_theme_stylebox_override("pressed", on)
+	b.add_theme_stylebox_override("hover_pressed", on)
+	return b
+
+
+## Text drawn straight over the 3D view: light with a dark outline.
+static func over_label(l: Label) -> void:
+	l.add_theme_color_override("font_color", CARD)
+	l.add_theme_color_override("font_outline_color", Color(0.1, 0.12, 0.18, 0.75))
+	l.add_theme_constant_override("outline_size", 5)
+
+
+## A filled accent button (the main action on a card).
+static func primary(b: Button, color := ACCENT) -> Button:
+	b.add_theme_stylebox_override("normal", box(color))
+	b.add_theme_stylebox_override("hover", box(color.lightened(0.1)))
+	b.add_theme_stylebox_override("pressed", box(color.darkened(0.1)))
+	b.add_theme_color_override("font_color", Color.WHITE)
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_color_override("font_focus_color", Color.WHITE)
+	return b
+
+
+## A pill-shaped toggle (studio switcher, tabs, tools).
+static func pill(b: Button) -> Button:
+	b.add_theme_stylebox_override("normal", box(CARD, 999, Vector2(16, 8), 8))
+	b.add_theme_stylebox_override("hover", box(Color.WHITE, 999, Vector2(16, 8), 8))
+	b.add_theme_stylebox_override("pressed", box(ACCENT, 999, Vector2(16, 8), 8))
+	b.add_theme_stylebox_override("hover_pressed", box(ACCENT.lightened(0.1), 999, Vector2(16, 8), 8))
+	b.add_theme_stylebox_override("disabled", box(Color(CARD, 0.7), 999, Vector2(16, 8), 8))
+	return b
