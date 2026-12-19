@@ -21,6 +21,22 @@ const SIZES := {
 ## Heights of the boards of the steel shelves, measured from the model.
 const SHELF_LEVELS := [0.12, 0.625, 1.13, 1.64]
 const DESK_SPOTS := [Vector3(-1.55, 0, -0.95), Vector3(-1.55, 0, 1.25), Vector3(1.35, 0, 1.15)]
+## Look of the room. "clean": photo textures are replaced by soft, hand-picked
+## colours with only a hint of surface relief, so the room matches the cute
+## low-poly people. "photo": the Poly Haven textures as scanned.
+const STYLE := "clean"
+## Small props keep their textures in the clean style: their detail (dials,
+## labels, screens) is what makes them readable.
+const KEEP_TEXTURE := ["Television_01", "retro_multimeter", "bench_vice_01", "spray_paint_bottles",
+	"stationery_supplies", "office_notepads", "wall_clock", "dartboard", "cardboard_box_01"]
+## Clean-style colours for whole props; others take their texture's average
+## colour, lifted and softened.
+const PROP_COLORS := {
+	"metal_office_desk": Color("b9cfc3"),
+	"tool_cart": Color("7fb3a3"),
+	"old_tyre": Color("3b3a3d"),
+	"steel_frame_shelves_01": Color("d6c3a2"),
+}
 const PEOPLE := "res://assets/quaternius/people/%s.fbx"
 const PEOPLE_MODELS := ["Smooth_Male_Casual", "Smooth_Female_Casual", "Smooth_Male_Shirt"]
 ## The pack is modelled about 3x human size; this brings people to about 1.75 m.
@@ -145,6 +161,17 @@ func _tex_mat(id: String, real_size: float, tint := Color.WHITE, paint := false)
 		return _mats[key]
 	var m := StandardMaterial3D.new()
 	m.albedo_color = tint
+	if STYLE == "clean":
+		# Flat colour with a faint trace of the scanned relief.
+		m.normal_enabled = true
+		m.normal_texture = load(TEXTURES % [id, id, "nor_gl"])
+		m.normal_scale = 0.3
+		m.roughness = 0.85
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_scale = Vector3.ONE / real_size
+		_mats[key] = m
+		return m
 	if not paint:
 		m.albedo_texture = load(TEXTURES % [id, id, "diff"])
 	m.normal_enabled = true
@@ -181,10 +208,57 @@ func _prop(id: String, pos: Vector3, yaw_deg := 0.0, parent: Node3D = self, size
 	model.scale = Vector3.ONE * fit
 	var base := Vector3(box.get_center().x, box.position.y, box.get_center().z) * fit
 	model.position = -base
+	if STYLE == "clean":
+		_clean_up(model, id)
 	holder.position = pos
 	holder.rotation_degrees.y = yaw_deg
 	parent.add_child(holder)
 	return holder
+
+
+## Clean style for a Poly Haven model: each surface becomes a soft flat colour
+## (its texture's average, lifted a little, or a colour from PROP_COLORS) with
+## a faint trace of its normal map. Small props in KEEP_TEXTURE only lose the
+## heavy grime from their ambient-occlusion maps.
+func _clean_up(model: Node, id: String) -> void:
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			var src = mi.get_active_material(s)
+			if not (src is StandardMaterial3D):
+				continue
+			var m: StandardMaterial3D = src.duplicate()
+			m.normal_scale = 0.35
+			m.ao_enabled = false
+			if not id in KEEP_TEXTURE:
+				var c: Color = PROP_COLORS.get(id, _soften(_average(m.albedo_texture) * m.albedo_color))
+				m.albedo_texture = null
+				m.albedo_color = c
+				m.roughness_texture = null
+				m.metallic_texture = null
+				m.roughness = 0.8
+				m.metallic = 0.0
+			mi.set_surface_override_material(s, m)
+
+
+## Average colour of a texture, cached.
+func _average(tex: Texture2D) -> Color:
+	if tex == null:
+		return Color.WHITE
+	var key := "avg|" + tex.resource_path
+	if _mats.has(key):
+		return _mats[key]
+	var img := tex.get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.resize(1, 1, Image.INTERPOLATE_BILINEAR)
+	var c := img.get_pixel(0, 0)
+	_mats[key] = c
+	return c
+
+
+## Lifts a colour towards a warm off-white, for a soft, clean look.
+func _soften(c: Color) -> Color:
+	return c.lerp(Color(0.94, 0.91, 0.86), 0.2)
 
 
 ## Bounding box of every mesh under `node`, in the space of `xf`.
@@ -345,12 +419,12 @@ func _capsule(radius: float, height: float, pos: Vector3, mat: Material, parent:
 func _build_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("161b24")
+	env.background_color = Color("2a3140") if STYLE == "clean" else Color("161b24")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("b4bccb")
 	env.ambient_light_energy = 0.45
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.45
+	env.tonemap_exposure = 1.5 if STYLE == "clean" else 1.45
 	# Ambient occlusion only on the Forward+ renderer: on Compatibility (OpenGL)
 	# it showed visible grain in tests.
 	var fplus := RenderingServer.get_current_rendering_method() == "forward_plus"
@@ -375,8 +449,8 @@ func _build_environment() -> void:
 	env.glow_bloom = 0.05
 	env.glow_hdr_threshold = 1.1
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.08
-	env.adjustment_contrast = 1.05
+	env.adjustment_saturation = 1.05 if STYLE == "clean" else 1.08
+	env.adjustment_contrast = 0.97 if STYLE == "clean" else 1.05
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -402,12 +476,12 @@ func _build_environment() -> void:
 
 
 func _build_room() -> void:
-	var floor_mat := _tex_mat("concrete_floor_worn_001", 3.0, Color("d8d2c8"))
+	var floor_mat := _tex_mat("concrete_floor_worn_001", 3.0, Color("d8d2c8") if STYLE != "clean" else Color("c9bfb0"))
 	var wall := _tex_mat("concrete_block_wall", 2.0, Color("e6d8bd"), true)
 	var wall_side := _tex_mat("concrete_block_wall", 2.0, Color("dccbaf"), true)
 	var cap := _tex_mat("painted_plaster_wall", 2.0, Color("4a4f58"))
 	var trim := _mat(Color("6f5a44"), 0.6, 0.0, 0.0, true)
-	var door_mat := _tex_mat("painted_metal_shutter", 1.2, Color("c4503c"))
+	var door_mat := _tex_mat("painted_metal_shutter", 1.2, Color("c4503c") if STYLE != "clean" else Color("d9705a"))
 	var steel := _mat(Color("8b939c"), 0.35, 0.8)
 
 	# Slab, painted parking line and an oil stain.
@@ -484,7 +558,7 @@ func _poster(pos: Vector3, bg: Color, fg: Color, title: String, side := false) -
 
 
 func _build_props() -> void:
-	var bench_top := _tex_mat("wood_table_worn", 0.55)
+	var bench_top := _tex_mat("wood_table_worn", 0.55, Color.WHITE if STYLE != "clean" else Color("b98a5e"))
 	var pegboard := _tex_mat("plywood", 0.5, Color("e8d2b0"))
 	var dark_wood := _mat(Color("5f3d23"), 0.6, 0.0, 0.35, true, 0.15)
 
@@ -526,7 +600,7 @@ func _build_props() -> void:
 	_box(Vector3(0.04, 0.4, 0.04), Vector3(0.33, 1.05, -2.25), steel, self, 0.015)
 
 	# Rug under the desks.
-	_box(Vector3(4.2, 0.02, 3.6), Vector3(-0.45, 0.012, 0.15), _tex_mat("dirty_carpet", 0.6, Color("c9725f")), self, 0.01)
+	_box(Vector3(4.2, 0.02, 3.6), Vector3(-0.45, 0.012, 0.15), _tex_mat("dirty_carpet", 0.6, Color("c9725f") if STYLE != "clean" else Color("c98b74")), self, 0.01)
 
 
 func _build_desk(pos: Vector3, index: int) -> void:
