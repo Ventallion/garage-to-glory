@@ -150,9 +150,11 @@ func _initialize() -> void:
 	var f2: Dictionary = main.sim.state.studios[-1]
 	expect(int(f2.floor) == 2 and main.sim.studio().id == f2.id, "floor 2 rented and shown")
 	expect(main.view.kind == "office" and main.view._studios[str(f2.id)].root.position.y > 3.0, "floor 2 sits above floor 1")
+	expect(main.view._studios[oid].shell.visible and not main.view._studios[str(f2.id)].shell.visible, "floor 1 is walled in below floor 2, floor 2 is cut away")
 	main.change_floor(-1)
 	await process_frame
 	expect(int(main.sim.studio().id) == int(oid), "Page Down goes to floor 1")
+	expect(not main.view._studios[oid].shell.visible, "floor 1 is cut away when it is on screen")
 	expect(not main.view._studios[str(f2.id)].root.visible, "floor 2 is hidden while floor 1 is on screen")
 	main.change_floor(1)
 	await process_frame

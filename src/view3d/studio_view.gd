@@ -77,6 +77,9 @@ var awards: Array = []
 var occupied: Variant = 1
 var desk_uids: Array = []
 var _overlay_root: Node3D
+## The closed outer walls of an office floor, shown when the player looks at
+## a floor above it.
+var _shell: Node3D
 var _signs: Array = []  # room name signs, hidden while the overlay shows names
 var overlay_on := false
 var _env: Environment
@@ -166,10 +169,20 @@ func _show_floors() -> void:
 	var top := 999
 	if _studios.has(key) and kind == "office":
 		top = int(_studios[key].floor)
+	var highest := 0
+	for k in _studios:
+		var st: Dictionary = _studios[k]
+		if st.kind == "office":
+			highest = max(highest, int(st.floor))
+	var shown_top: int = min(top, highest)
 	for k in _studios:
 		var st: Dictionary = _studios[k]
 		if st.kind == "office":
 			st.root.visible = int(st.floor) <= top
+			# Floors below the top one shown are closed in by the building's
+			# outer walls; only the top one is cut away.
+			if st.shell != null:
+				st.shell.visible = int(st.floor) < shown_top
 
 
 ## Shows only one studio (used by the demo and screenshot scripts).
@@ -225,6 +238,7 @@ func _build_studio(e: Dictionary) -> void:
 	screens = []
 	desk_uids = []
 	_signs = []
+	_shell = null
 	if kind == "office":
 		_build_office_room(floor_no)
 	else:
@@ -246,7 +260,7 @@ func _build_studio(e: Dictionary) -> void:
 	_root.add_child(_overlay_root)
 	for room in rooms:
 		_build_room_overlay(room)
-	_studios[key] = {"kind": kind, "floor": floor_no, "root": _root, "people": people, "screens": screens, "desk_uids": desk_uids,
+	_studios[key] = {"kind": kind, "floor": floor_no, "shell": _shell, "root": _root, "people": people, "screens": screens, "desk_uids": desk_uids,
 		"signs": _signs, "overlay": _overlay_root, "layout": layout, "rooms": rooms, "awards": awards,
 		"computer": computer, "occupied": e.who}
 	set_occupied(e.who)
@@ -1362,6 +1376,8 @@ func _build_office_room(floor_no: int = 1) -> void:
 		_root.add_child(num)
 	_prop("wall_clock", Vector3(0.9, 2.65, -4.94))
 
+	_build_office_shell()
+
 	# Soft ceiling light over the floor (the ceiling itself is cut away).
 	for x in [-4.0, 0.0, 4.0]:
 		for z in [-2.0, 2.2]:
@@ -1373,6 +1389,33 @@ func _build_office_room(floor_no: int = 1) -> void:
 			lamp.omni_attenuation = 1.4
 			lamp.shadow_enabled = false
 			_root.add_child(lamp)
+
+
+## The front and right outer walls of an office floor, with a band of
+## windows, plus the slab edge. Hidden while this floor is the one on screen.
+func _build_office_shell() -> void:
+	_shell = Node3D.new()
+	_shell.name = "Shell"
+	_shell.visible = false
+	_root.add_child(_shell)
+	var outer := _mat(Color("e9e1d3"), 0.85)
+	var band := _mat(Color("4a4f58"), 0.6)
+	var glass := _mat(Color("a9c6dc"), 0.15, 0.2)
+	var frame := _mat(Color("f4f1ea"), 0.5)
+	var h := FLOOR_H
+	# Front wall (z = +5) and right wall (x = +7), floor to the next slab.
+	_box(Vector3(14.4, h, 0.2), Vector3(0, h / 2.0 - 0.24, 5.05), outer, _shell, 0.02)
+	_box(Vector3(0.2, h, 10.4), Vector3(7.05, h / 2.0 - 0.24, 0), outer, _shell, 0.02)
+	# A dark band at slab level marks each storey.
+	_box(Vector3(14.44, 0.3, 0.24), Vector3(0, -0.1, 5.05), band, _shell, 0.01)
+	_box(Vector3(0.24, 0.3, 10.44), Vector3(7.05, -0.1, 0), band, _shell, 0.01)
+	# Windows on the outside faces.
+	for x in [-5.2, -2.6, 0.0, 2.6, 5.2]:
+		_box(Vector3(1.9, 1.5, 0.06), Vector3(x, 1.55, 5.17), frame, _shell, 0.01)
+		_box(Vector3(1.7, 1.3, 0.07), Vector3(x, 1.55, 5.18), glass, _shell, 0.0)
+	for z in [-3.0, 0.0, 3.0]:
+		_box(Vector3(0.06, 1.5, 1.9), Vector3(7.17, 1.55, z), frame, _shell, 0.01)
+		_box(Vector3(0.07, 1.3, 1.7), Vector3(7.18, 1.55, z), glass, _shell, 0.0)
 
 
 # ---------------------------------------------------------------- rooms, walls, wall items
