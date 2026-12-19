@@ -1,12 +1,14 @@
 extends Node3D
 ## 3D view of the 1972 garage studio. The furniture and props are CC0 models
 ## from Poly Haven and the floor, walls, door, rug and workbench use Poly Haven
-## CC0 textures (see assets/polyhaven/README.md). The people, the window,
-## the fridge and the posters are still built in code.
+## CC0 textures (see assets/polyhaven/README.md). The people are CC0
+## low-poly placeholders by Quaternius (see assets/quaternius/README.md).
+## The window, the fridge and the posters are still built in code.
 ##
 ## Camera: orthographic at the isometric angle. Q/E or right-drag rotates,
-## the mouse wheel zooms. set_staff(count) shows people at desks;
-## set_working(true) makes them type.
+## the mouse wheel zooms. set_staff(count) shows people at desks.
+## set_working(on) is kept for the game screen; the placeholder people have
+## no typing animation yet, so it changes nothing on screen for now.
 
 const MODELS := "res://assets/polyhaven/models/%s/%s_1k.gltf"
 const TEXTURES := "res://assets/polyhaven/textures/%s/%s_%s_1k.jpg"
@@ -19,9 +21,10 @@ const SIZES := {
 ## Heights of the boards of the steel shelves, measured from the model.
 const SHELF_LEVELS := [0.12, 0.625, 1.13, 1.64]
 const DESK_SPOTS := [Vector3(-1.55, 0, -0.95), Vector3(-1.55, 0, 1.25), Vector3(1.35, 0, 1.15)]
-const SHIRTS := [Color("e0703f"), Color("3f7fe0"), Color("4fb878")]
-const SKIN := [Color("e3b58e"), Color("8f5c3c"), Color("f2cdb0")]
-const HAIR := [Color("3a2a20"), Color("d9b45a"), Color("1e1a18")]
+const PEOPLE := "res://assets/quaternius/people/%s.fbx"
+const PEOPLE_MODELS := ["Smooth_Male_Casual", "Smooth_Female_Casual", "Smooth_Male_Shirt"]
+## The pack is modelled about 3x human size; this brings people to about 1.75 m.
+const PEOPLE_SCALE := 0.34
 
 var cam_pivot: Node3D
 var camera: Camera3D
@@ -564,31 +567,46 @@ func _build_desk(pos: Vector3, index: int) -> void:
 	# Plastic school chair.
 	_prop("SchoolChair_01", Vector3(-0.15, 0, 0.78), 180.0, desk)
 
-	# A stylised person: rounded body, capsule limbs, simple hair.
-	var person := Node3D.new()
-	person.position = Vector3(-0.15, 0, 0.74)
+	# A low-poly person (Quaternius, CC0) sitting at the desk, playing the
+	# pack's own sitting animation. These are placeholders until the final
+	# character art and creator exist.
+	var person: Node3D = load(PEOPLE % PEOPLE_MODELS[index % PEOPLE_MODELS.size()]).instantiate()
+	# The sitting animation shifts the hips back by about 25 cm, so the root
+	# stands forward of the chair to land the seat on it.
+	person.position = Vector3(-0.15, 0, 0.5)
+	person.rotation_degrees.y = 180.0
+	person.scale = Vector3.ONE * PEOPLE_SCALE
 	desk.add_child(person)
-	var shirt := _mat(SHIRTS[index % SHIRTS.size()], 0.85, 0.0, 0.3)
-	var skin := _mat(SKIN[index % SKIN.size()], 0.6)
-	var jeans := _mat(Color("2e3f63"), 0.9, 0.0, 0.4)
-	_box(Vector3(0.4, 0.48, 0.24), Vector3(0, 0.82, 0), shirt, person, 0.1)
-	_box(Vector3(0.36, 0.13, 0.42), Vector3(0, 0.56, -0.13), jeans, person, 0.06)
-	for side in [-1, 1]:
-		_capsule(0.06, 0.48, Vector3(side * 0.1, 0.3, -0.36), jeans, person)
-	_cyl(0.06, 0.07, 0.08, Vector3(0, 1.1, 0), skin, person, 12)
-	var head := _sphere(0.155, Vector3(0, 1.26, 0), skin, person)
-	head.name = "Head"
-	head.scale = Vector3(1, 1.08, 1)
-	var hair := _sphere(0.165, Vector3(0, 1.3, 0.02), _mat(HAIR[index % HAIR.size()], 0.7), person)
-	hair.scale = Vector3(1.02, 0.8, 1.02)
-	hair.name = "Hair"
-	for side in [-1, 1]:
-		var arm := _capsule(0.055, 0.42, Vector3(side * 0.2, 0.86, -0.2), shirt, person)
-		arm.rotation_degrees.x = 70.0
-		arm.name = "Arm%d" % (0 if side < 0 else 1)
-		var hand := _sphere(0.05, Vector3(side * 0.18, 0.82, -0.42), skin, person)
-		hand.name = "Hand%d" % (0 if side < 0 else 1)
+	_add_leg_ik(person.find_children("*", "Skeleton3D", true, false)[0])
+	var anim: AnimationPlayer = person.find_children("*", "AnimationPlayer", true, false)[0]
+	for n in anim.get_animation_list():
+		if n.ends_with("_Sitting"):
+			anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
+			anim.play(n)
+			anim.seek(index * 0.7, true)
 	people.append(person)
+
+
+## The pack's legs are driven by inverse kinematics in Blender: its animations
+## move foot and knee target bones, not the leg bones. TwoBoneIK3D rebuilds
+## that in Godot so the legs bend to reach the animated feet.
+func _add_leg_ik(sk: Skeleton3D) -> void:
+	var ik := TwoBoneIK3D.new()
+	sk.add_child(ik)
+	ik.setting_count = 2
+	for i in 2:
+		var side: String = ["L", "R"][i]
+		var target := BoneAttachment3D.new()
+		target.bone_name = "Foot." + side
+		sk.add_child(target)
+		var pole := BoneAttachment3D.new()
+		pole.bone_name = "PoleTarget." + side
+		sk.add_child(pole)
+		ik.set_root_bone_name(i, "UpperLeg." + side)
+		ik.set_middle_bone_name(i, "LowerLeg." + side)
+		ik.set_end_bone_name(i, "LowerLeg.%s_end" % side)
+		ik.set_target_node(i, ik.get_path_to(target))
+		ik.set_pole_node(i, ik.get_path_to(pole))
 
 
 func _build_camera() -> void:
@@ -620,18 +638,6 @@ func _process(delta: float) -> void:
 	if abs(yaw - target_yaw) > 0.01:
 		yaw = lerp(yaw, target_yaw, min(delta * 8.0, 1.0))
 		_place_camera()
-	for i in people.size():
-		var p: Node3D = people[i]
-		if not p.visible:
-			continue
-		var bob: float = sin(t * 1.5 + i) * 0.012 if working else 0.0
-		p.get_node("Head").position.y = 1.26 + bob
-		p.get_node("Hair").position.y = 1.3 + bob
-		for a in 2:
-			var phase: float = t * 10.0 + i * 1.7 + a * PI / 2.0
-			var lift: float = abs(sin(phase)) * 0.025 if working else 0.0
-			p.get_node("Hand%d" % a).position.y = 0.82 + lift
-			p.get_node("Arm%d" % a).position.y = 0.86 + lift * 0.5
 
 
 func _unhandled_input(event: InputEvent) -> void:
