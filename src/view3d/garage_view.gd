@@ -269,9 +269,23 @@ func _build_environment() -> void:
 	env.tonemap_exposure = 1.0
 	# Ambient occlusion only on the Forward+ renderer: on Compatibility (OpenGL)
 	# it showed visible grain in tests.
-	env.ssao_enabled = RenderingServer.get_current_rendering_method() == "forward_plus"
+	var fplus := RenderingServer.get_current_rendering_method() == "forward_plus"
+	env.ssao_enabled = fplus
 	env.ssao_radius = 0.6
 	env.ssao_intensity = 2.5
+	# Forward+ only: bounced light (SSIL + SDFGI) and screen-space reflections,
+	# so light from the window and screens spills onto nearby surfaces.
+	env.ssil_enabled = fplus
+	env.ssil_radius = 3.0
+	env.ssil_intensity = 1.2
+	env.sdfgi_enabled = fplus
+	env.sdfgi_use_occlusion = true
+	env.sdfgi_bounce_feedback = 0.5
+	env.sdfgi_energy = 0.8
+	env.ssr_enabled = fplus
+	env.ssr_max_steps = 48
+	if fplus:
+		env.ambient_light_energy = 0.3
 	env.glow_enabled = true
 	env.glow_intensity = 0.6
 	env.glow_bloom = 0.05
