@@ -17,9 +17,9 @@ func _initialize() -> void:
 	press("Start in January 1972")
 	main.sim.state.cash = 20000.0
 	main.show_hiring = true
-	main._on_menu("team")
+	main.open_panel("team")
 	await shot("2_plan")
-	main._on_menu("team")
+	main.open_panel("team")
 	press("Start development")
 	await shot("3_effort")
 	for phase in 3:
@@ -42,11 +42,14 @@ func _initialize() -> void:
 	press("Continue")
 	for i in 12:
 		main.sim.advance_week()
-	main._on_menu("games")
+	main.side_tab = ""
+	main.refresh()
+	await shot("7a_on_sale")
+	main.open_panel("games")
 	await shot("7_selling")
-	main._on_menu("research")
+	main.open_panel("research")
 	await shot("7b_research")
-	main._on_menu("research")
+	main.open_panel("research")
 	main.sim.state.cash = 200000.0
 	main.sim.state.fans = 50000.0
 	for i in 2:
@@ -57,7 +60,7 @@ func _initialize() -> void:
 	main.sim.move_staff(int(main.sim.state.staff[0].id), office)
 	main.refresh()
 	await shot("8_office")
-	main._on_menu("build")
+	main.open_panel("build")
 	press_prefix("Desk and chair")
 	main._on_floor_hovered(Vector3(0.0, 0, -1.6))
 	await shot("9_build_mode")
@@ -107,11 +110,15 @@ func _initialize() -> void:
 	main.refresh()
 	await shot("10_rooms_build_mode")
 	press("Done building")
-	main._on_menu("team")
+	main.open_panel("team")
 	await shot("11_rooms_team")
-	main._on_menu("money")
+	main.open_panel("money")
 	await shot("12_money")
-	main._on_menu("money")
+	main.open_panel("money")
+	for m in ["build", "team", "games", "research", "media", "money", "news"]:
+		main._on_menu(m)
+		await shot("14_menu_" + m)
+	main._on_menu("news")
 	main.view.zoom = 24.0
 	main.view.cam_pivot.position = Vector3(10.0, 0.6, 2.0)
 	main.view._place_camera()

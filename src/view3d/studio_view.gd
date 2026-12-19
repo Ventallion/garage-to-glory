@@ -15,6 +15,7 @@ signal floor_hovered(pos: Vector3)
 signal floor_clicked(pos: Vector3, button: int)
 
 const ContentDB = preload("res://src/sim/content_db.gd")
+const Town = preload("res://src/view3d/town.gd")
 const MODELS := "res://assets/polyhaven/models/%s/%s_1k.gltf"
 const TEXTURES := "res://assets/polyhaven/textures/%s/%s_%s_1k.jpg"
 ## Each model's size in metres as Poly Haven lists it (width, height, depth).
@@ -287,10 +288,16 @@ func _build_ground() -> void:
 		l.modulate = Color("2f3a4a")
 		l.position = e + Vector3(0, 1.1, 3.66)
 		_ground.add_child(l)
-	# Trees between lots, so the street feels lived in.
-	for tx in [-24.0, -16.0, -2.0, 12.0, 20.0, 35.5, 52.0]:
-		_cyl(0.12, 0.15, 1.4, Vector3(tx, 0.4, 15.6), _mat(Color("8a6a4c"), 0.8), _ground, 10)
-		_sphere(1.0, Vector3(tx, 1.9, 15.6), _mat(Color("8fb486"), 0.9), _ground)
+	# The neighbourhood: trees, hedges, houses, shops, lamps and cars.
+	var town := Town.new()
+	town.span = MAP_X
+	for k in LOTS:
+		var b: Array = db.rooms[k].bounds if db != null else [-4, -3, 4, 3]
+		var lp: Vector3 = LOTS[k]
+		town.keep_out.append(Rect2(lp.x + b[0] - 1.2, lp.z + b[1] - 1.2, b[2] - b[0] + 2.4, b[3] - b[1] + 2.4 + 6.0))
+	for e in EMPTY_LOTS:
+		town.keep_out.append(Rect2(e.x - 6.0, e.z - 5.0, 12.0, 9.0 + 6.0))
+	_ground.add_child(town)
 
 
 var _lot_signs: Dictionary = {}

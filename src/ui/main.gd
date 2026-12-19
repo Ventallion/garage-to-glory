@@ -22,7 +22,8 @@ const MATCH_WORDS := {1: "Poor match", 2: "Fine match", 3: "Great match"}
 const MENUS := [
 	["build", "Build", Color("f0806a")], ["team", "Team", Color("3fa7a0")],
 	["games", "Games", Color("9a7fd9")], ["research", "Research", Color("7fa6d9")],
-	["money", "Money", Color("e0a21c")], ["news", "News", Color("8c9bb0")],
+	["media", "Media", Color("e07fb0")], ["money", "Money", Color("e0a21c")],
+	["news", "Info", Color("8c9bb0")],
 ]
 const FACE_COLORS := [Color("e8c27a"), Color("7fc8a9"), Color("b59ad9"), Color("7fa6d9"), Color("d99a7f")]
 ## Catalog swatch colours until items get proper thumbnails.
@@ -42,6 +43,8 @@ var side_buttons: Dictionary = {}
 var side_card: PanelContainer
 var side_scroll: ScrollContainer
 var menu_row: HBoxContainer
+## The white bar the round menu buttons sit on.
+var dock: PanelContainer
 var menu_card: PanelContainer
 var project_card: PanelContainer
 var project_scroll: ScrollContainer
@@ -51,6 +54,16 @@ var tool_card: PanelContainer
 var catalog_card: PanelContainer
 var catalog_box: VBoxContainer
 var catalog_tab := "furniture"
+## The open corner menu (its bigger drop-up list of features), or "".
+var hub_tab := ""
+## Top left, under the studios: games on sale with their weekly sales bars.
+var sales_card: PanelContainer
+var sales_box: VBoxContainer
+var hub_card: PanelContainer
+var hub_box: VBoxContainer
+## data/menus.json: what each corner menu holds, built or planned.
+var menus_data := {}
+const STATUS_TEXT := {"ready": "Ready", "planned": "Planned", "idea": "Idea"}
 var center_key := ""
 var center_refs: Dictionary = {}
 var last_review: Dictionary = {}
@@ -189,7 +202,7 @@ func show_game_screen() -> void:
 
 	# Top right: the current game.
 	project_card = _card(self, 18)
-	project_card.custom_minimum_size = Vector2(380, 0)
+	project_card.custom_minimum_size = Vector2(420, 0)
 	project_card.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	project_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	project_card.position = Vector2(-22 - 380, 20)
@@ -201,12 +214,17 @@ func show_game_screen() -> void:
 	project_scroll.add_child(center_box)
 
 	# Bottom left: round menu buttons, and the card they open.
+	dock = PanelContainer.new()
+	var dock_style := UiTheme.card(0, 26)
+	dock_style.content_margin_left = 16
+	dock_style.content_margin_right = 16
+	dock_style.content_margin_top = 10
+	dock_style.content_margin_bottom = 8
+	dock.add_theme_stylebox_override("panel", dock_style)
+	add_child(dock)
 	menu_row = HBoxContainer.new()
-	menu_row.add_theme_constant_override("separation", 14)
-	menu_row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	menu_row.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	menu_row.position = Vector2(22, -100)
-	add_child(menu_row)
+	menu_row.add_theme_constant_override("separation", 10)
+	dock.add_child(menu_row)
 	side_buttons = {}
 	for m in MENUS:
 		var col := VBoxContainer.new()
@@ -219,9 +237,11 @@ func show_game_screen() -> void:
 		var l := Label.new()
 		l.text = m[1]
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.add_theme_font_size_override("font_size", 13)
+		l.add_theme_font_size_override("font_size", 12)
 		l.add_theme_font_override("font", UiTheme.font("SemiBold"))
-		UiTheme.over_label(l)
+		l.add_theme_color_override("font_color", UiTheme.MUTED)
+		col.custom_minimum_size = Vector2(66, 0)
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		col.add_child(l)
 		side_buttons[m[0]] = b
 	side_card = _card(self, 18)
@@ -234,6 +254,22 @@ func show_game_screen() -> void:
 	left_box = VBoxContainer.new()
 	left_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	side_scroll.add_child(left_box)
+
+	sales_card = _card(self, 14, 16)
+	sales_card.custom_minimum_size = Vector2(360, 0)
+	sales_card.position = Vector2(22, 78)
+	sales_card.visible = false
+	sales_box = VBoxContainer.new()
+	sales_box.add_theme_constant_override("separation", 8)
+	sales_card.add_child(sales_box)
+
+	# The bigger menu each round button opens, just above the buttons.
+	hub_card = _card(self, 18)
+	hub_card.custom_minimum_size = Vector2(640, 0)
+	hub_card.visible = false
+	hub_box = VBoxContainer.new()
+	hub_box.add_theme_constant_override("separation", 10)
+	hub_card.add_child(hub_box)
 
 	# Bottom right: news, then money, date and speed.
 	toast_box = VBoxContainer.new()
@@ -252,24 +288,41 @@ func show_game_screen() -> void:
 	top.cash.add_theme_font_size_override("font_size", 26)
 	top.cash.add_theme_font_override("font", UiTheme.font("ExtraBold"))
 	money_col.add_child(top.cash)
-	top.fans = _muted(money_col, "")
-	top.fans.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var chips := HBoxContainer.new()
+	chips.add_theme_constant_override("separation", 6)
+	money_col.add_child(chips)
+	top.fans = _chip(chips, "fans", UiTheme.CORAL, "Fans")
+	top.rp = _chip(chips, "research", UiTheme.SKY, "Research points")
 	var time_col := VBoxContainer.new()
 	time_col.add_theme_constant_override("separation", 6)
 	srow.add_child(time_col)
+	var date_row := HBoxContainer.new()
+	date_row.alignment = BoxContainer.ALIGNMENT_END
+	date_row.add_theme_constant_override("separation", 6)
+	time_col.add_child(date_row)
+	var cal := TextureRect.new()
+	cal.texture = UiTheme.glyph("calendar", UiTheme.MUTED)
+	cal.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	date_row.add_child(cal)
 	top.date = Label.new()
 	top.date.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	top.date.add_theme_font_override("font", UiTheme.font("Bold"))
-	time_col.add_child(top.date)
+	date_row.add_child(top.date)
 	var speeds := HBoxContainer.new()
 	speeds.add_theme_constant_override("separation", 4)
 	time_col.add_child(speeds)
 	speed_buttons = []
-	var labels := ["II", "1x", "2x", "4x"]
+	var glyphs := ["pause", "play1", "play2", "play3"]
 	var tips := ["Pause", "Normal speed", "Fast", "Fastest"]
-	for i in labels.size():
+	for i in glyphs.size():
 		var b := Button.new()
-		b.text = labels[i]
+		b.icon = UiTheme.glyph(glyphs[i], Color.WHITE)
+		for ic in ["icon_normal_color", "icon_hover_color", "icon_focus_color"]:
+			b.add_theme_color_override(ic, UiTheme.INK)
+		for ic in ["icon_pressed_color", "icon_hover_pressed_color"]:
+			b.add_theme_color_override(ic, Color.WHITE)
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.focus_mode = Control.FOCUS_NONE
 		b.tooltip_text = tips[i]
 		b.toggle_mode = true
 		b.custom_minimum_size = Vector2(38, 34)
@@ -307,6 +360,28 @@ func _card(parent: Control, pad := 18, radius := 18) -> PanelContainer:
 	return c
 
 
+## A small rounded chip: a glyph and a number. Returns the number's label.
+func _chip(parent: Control, glyph_name: String, color: Color, tip: String) -> Label:
+	var c := PanelContainer.new()
+	c.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.SOFT, 999, Vector2(9, 3)))
+	c.tooltip_text = tip
+	parent.add_child(c)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	c.add_child(row)
+	var t := TextureRect.new()
+	t.texture = UiTheme.glyph(glyph_name, color, 0.8)
+	t.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(t)
+	var l := Label.new()
+	l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_font_override("font", UiTheme.font("SemiBold"))
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(l)
+	return l
+
+
 func _muted(parent: Control, text: String) -> Label:
 	var l := Label.new()
 	l.text = text
@@ -326,12 +401,15 @@ func _place_cards() -> void:
 	status_card.position = Vector2(screen.x - 22 - status_card.size.x, screen.y - 20 - status_card.size.y)
 	toast_box.reset_size()
 	toast_box.position = Vector2(screen.x - 22 - toast_box.size.x, status_card.position.y - 10 - toast_box.size.y)
-	menu_row.position = Vector2(22, screen.y - 20 - menu_row.get_combined_minimum_size().y)
+	dock.reset_size()
+	dock.position = Vector2(22, screen.y - 20 - dock.size.y)
 	var limit_right: float = toast_box.position.y - 40
 	project_scroll.custom_minimum_size = Vector2(0, min(center_box.get_combined_minimum_size().y, max(limit_right - 60, 160)))
 	project_card.reset_size()
 	project_card.position = Vector2(screen.x - 22 - project_card.size.x, 20)
-	var side_limit: float = menu_row.position.y - 74 - 50
+	hub_card.reset_size()
+	hub_card.position = Vector2(22, dock.position.y - 12 - hub_card.size.y)
+	var side_limit: float = dock.position.y - 74 - 40
 	side_scroll.custom_minimum_size = Vector2(0, min(left_box.get_combined_minimum_size().y, max(side_limit, 160)))
 	side_card.reset_size()
 	tool_card.reset_size()
@@ -340,7 +418,18 @@ func _place_cards() -> void:
 	catalog_card.position = Vector2(18, screen.y - 16 - catalog_card.size.y)
 
 
+## A round button: opens (or closes) its bigger menu of features.
 func _on_menu(name: String) -> void:
+	hub_tab = "" if hub_tab == name else name
+	if hub_tab != "":
+		side_tab = ""
+	menu_card.visible = false
+	refresh()
+
+
+## Opens a side panel straight away (or build mode for "build").
+func open_panel(name: String) -> void:
+	hub_tab = ""
 	if name == "build":
 		_set_build(true)
 		return
@@ -349,8 +438,173 @@ func _on_menu(name: String) -> void:
 	refresh()
 
 
+## What a ready menu item does: panel:<name>, build:<catalog tab> or project.
+func _open_item(open: String) -> void:
+	hub_tab = ""
+	if open.begins_with("panel:"):
+		side_tab = open.substr(6)
+	elif open.begins_with("build:"):
+		catalog_tab = open.substr(6)
+		if catalog_tab == "rooms" and sim.studio().kind != "office":
+			_flash("Rooms need the office. Lease it first.")
+			catalog_tab = "furniture"
+		_set_build(true)
+		return
+	else:
+		side_tab = ""
+	refresh()
+
+
+func _refresh_sales() -> void:
+	var on_sale: Array = sim.state.games.filter(func(g): return int(g.week) > 0 and int(g.week) < g.weekly.size())
+	sales_card.visible = not on_sale.is_empty() and not build_on and side_tab == "" and hub_tab == "" and not menu_card.visible
+	_clear(sales_box)
+	if not sales_card.visible:
+		return
+	var head := HBoxContainer.new()
+	sales_box.add_child(head)
+	head.add_child(UiTheme.field_label("On sale"))
+	for gi in range(on_sale.size() - 1, max(on_sale.size() - 3, 0) - 1, -1):
+		var g: Dictionary = on_sale[gi]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		sales_box.add_child(row)
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 0)
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(col)
+		var t := Label.new()
+		t.text = str(g.title)
+		t.clip_text = true
+		t.custom_minimum_size = Vector2(130, 0)
+		t.add_theme_font_override("font", UiTheme.font("Bold"))
+		t.add_theme_font_size_override("font_size", 14)
+		col.add_child(t)
+		var wk := int(g.week)
+		_muted(col, "%s copies this week · score %.1f" % [sim.money(float(g.weekly[wk - 1])), float(g.score)])
+		# Weekly sales so far, as small bars; the latest week stands out.
+		var bars := HBoxContainer.new()
+		bars.add_theme_constant_override("separation", 2)
+		bars.alignment = BoxContainer.ALIGNMENT_END
+		bars.custom_minimum_size = Vector2(110, 34)
+		row.add_child(bars)
+		var peak := 1.0
+		for v in g.weekly:
+			peak = max(peak, float(v))
+		for k in range(max(wk - 14, 0), wk):
+			var b := ColorRect.new()
+			b.color = UiTheme.ACCENT if k == wk - 1 else Color(UiTheme.ACCENT, 0.4)
+			b.custom_minimum_size = Vector2(6, max(2.0, 34.0 * float(g.weekly[k]) / peak))
+			b.size_flags_vertical = Control.SIZE_SHRINK_END
+			bars.add_child(b)
+
+
+func _load_menus() -> void:
+	if not menus_data.is_empty():
+		return
+	var f := FileAccess.open("res://data/menus.json", FileAccess.READ)
+	if f == null:
+		return
+	var parsed = JSON.parse_string(f.get_as_text())
+	if parsed is Dictionary:
+		menus_data = parsed.get("menus", {})
+
+
+func _refresh_hub() -> void:
+	_clear(hub_box)
+	hub_card.visible = hub_tab != "" and not build_on
+	if hub_tab == "":
+		return
+	_load_menus()
+	var items: Array = menus_data.get(hub_tab, [])
+	var title := ""
+	var color := UiTheme.ACCENT
+	for m in MENUS:
+		if m[0] == hub_tab:
+			title = m[1]
+			color = m[2]
+	var counts := {"ready": 0, "planned": 0, "idea": 0}
+	for it in items:
+		counts[str(it.status)] = int(counts.get(str(it.status), 0)) + 1
+	hub_box.add_child(UiTheme.header(title, hub_tab, color, func(): hub_tab = ""; refresh()))
+	_muted(hub_box, "%d ready · %d planned · %d %s to decide" % [counts.ready, counts.planned, counts.idea, "idea" if counts.idea == 1 else "ideas"])
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	hub_box.add_child(grid)
+	for it in items:
+		grid.add_child(_hub_tile(it, color))
+
+
+## One feature in a corner menu: name, a status tag and a line about it.
+func _hub_tile(it: Dictionary, color: Color) -> Button:
+	var status := str(it.status)
+	var ready := status == "ready"
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(296, 74)
+	b.focus_mode = Control.FOCUS_NONE
+	var bg := UiTheme.SOFT if ready else Color(UiTheme.SOFT, 0.45)
+	var normal := UiTheme.box(bg, 14, Vector2(12, 10))
+	if ready:
+		normal.border_color = color
+		normal.border_width_left = 4
+	b.add_theme_stylebox_override("normal", normal)
+	b.add_theme_stylebox_override("disabled", normal)
+	var hover := UiTheme.box(Color.WHITE, 14, Vector2(12, 10))
+	hover.border_color = color
+	hover.border_width_left = 4
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("pressed", hover)
+	b.disabled = not ready
+	b.tooltip_text = str(it.blurb)
+	if ready:
+		var open := str(it.get("open", ""))
+		b.pressed.connect(_open_item.bind(open))
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 2)
+	col.set_anchors_preset(Control.PRESET_FULL_RECT)
+	col.offset_left = 14
+	col.offset_right = -10
+	col.offset_top = 8
+	col.offset_bottom = -6
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(col)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(row)
+	var nl := Label.new()
+	nl.text = str(it.name)
+	nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nl.add_theme_font_override("font", UiTheme.font("Bold"))
+	nl.add_theme_font_size_override("font_size", 15)
+	nl.clip_text = true
+	nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not ready:
+		nl.add_theme_color_override("font_color", UiTheme.MUTED)
+	row.add_child(nl)
+	var tag := Label.new()
+	tag.text = STATUS_TEXT.get(status, status)
+	tag.add_theme_font_size_override("font_size", 11)
+	tag.add_theme_font_override("font", UiTheme.font("SemiBold"))
+	var tag_bg: Color = {"ready": UiTheme.GOOD, "planned": UiTheme.SKY, "idea": UiTheme.LILAC}.get(status, UiTheme.MUTED)
+	tag.add_theme_color_override("font_color", Color.WHITE)
+	tag.add_theme_stylebox_override("normal", UiTheme.box(tag_bg, 999, Vector2(8, 2)))
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(tag)
+	var blurb := Label.new()
+	blurb.text = str(it.blurb)
+	blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	blurb.add_theme_font_size_override("font_size", 13)
+	blurb.add_theme_color_override("font_color", UiTheme.MUTED)
+	blurb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(blurb)
+	return b
+
+
 func _set_build(on: bool) -> void:
 	build_on = on
+	hub_tab = ""
 	_cancel_build()
 	room_sel = -1
 	side_tab = ""
@@ -397,11 +651,12 @@ func refresh() -> void:
 	var s := sim.state
 	top.cash.text = "$%s" % sim.money(s.cash)
 	top.cash.add_theme_color_override("font_color", UiTheme.BAD if float(s.cash) < 0.0 else UiTheme.INK)
-	top.fans.text = "%s fans · %d research" % [sim.money(s.fans), int(s.rp)]
+	top.fans.text = sim.money(s.fans)
+	top.rp.text = str(int(s.rp))
 	top.date.text = sim.date_text()
 	for k in side_buttons:
-		side_buttons[k].set_pressed_no_signal(k == side_tab or (k == "build" and build_on))
-	menu_row.visible = not build_on
+		side_buttons[k].set_pressed_no_signal(k == hub_tab or k == side_tab or (k == "build" and build_on))
+	dock.visible = not build_on
 	studio_bar.visible = not build_on
 	status_card.visible = not build_on
 	toast_box.visible = not build_on
@@ -413,6 +668,8 @@ func refresh() -> void:
 	_refresh_build_bar()
 	_refresh_view()
 	_refresh_side()
+	_refresh_hub()
+	_refresh_sales()
 	_refresh_toasts()
 	_refresh_center()
 	_place_cards.call_deferred()
@@ -434,14 +691,19 @@ func _refresh_side() -> void:
 
 
 func _side_title(text: String) -> void:
-	var row := HBoxContainer.new()
-	left_box.add_child(row)
-	var t := _title(row, text)
-	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var x := Button.new()
-	x.text = "Close"
-	x.pressed.connect(func(): side_tab = ""; refresh())
-	row.add_child(x)
+	left_box.add_child(UiTheme.header(text, side_tab, _menu_color(side_tab), func(): side_tab = ""; refresh()))
+
+
+func _menu_color(id: String) -> Color:
+	for m in MENUS:
+		if m[0] == id:
+			return m[2]
+	return UiTheme.ACCENT
+
+
+## The current-game card's header, with the Games badge.
+func _center_title(text: String) -> void:
+	center_box.add_child(UiTheme.header(text, "games", _menu_color("games")))
 
 
 func _sep(parent: Control) -> void:
@@ -1146,7 +1408,7 @@ func _refresh_center() -> void:
 		elif key == "review":
 			_build_review()
 		elif key.begins_with("empty"):
-			_title(center_box, "Nobody works in the %s" % sim.studio().name.to_lower())
+			_center_title("Nobody works in the %s" % sim.studio().name.to_lower())
 			_label(center_box, "Hire someone here, or move people in from your other studio. Both are in the Team menu.")
 		elif key.begins_with("plan"):
 			_build_plan()
@@ -1161,7 +1423,7 @@ func _refresh_center() -> void:
 
 
 func _build_game_over() -> void:
-	_title(center_box, "Game over")
+	_center_title("Game over")
 	_label(center_box, sim.state.game_over_reason)
 	_label(center_box, "Games released: %d" % sim.state.games.size())
 	var b := Button.new()
@@ -1171,28 +1433,71 @@ func _build_game_over() -> void:
 
 
 func _build_plan() -> void:
-	_title(center_box, "Plan a new game in the %s" % sim.studio().name.to_lower())
+	_center_title("Plan a new game")
+	center_box.add_child(UiTheme.field_label("Title"))
 	var title := LineEdit.new()
-	title.placeholder_text = "Game title (optional)"
+	title.placeholder_text = "Optional: we'll name it for you"
 	center_box.add_child(title)
-	var topic := _option_row("Topic", sim.available_topics().map(func(id): return [id, sim.db.topic(id).name]))
-	var genre := _option_row("Genre", sim.available_genres().map(func(id): return [id, sim.db.genre(id).name]))
+	var pair := HBoxContainer.new()
+	pair.add_theme_constant_override("separation", 12)
+	center_box.add_child(pair)
+	var topic := _option_row("Topic", sim.available_topics().map(func(id): return [id, sim.db.topic(id).name]), pair)
+	var genre := _option_row("Genre", sim.available_genres().map(func(id): return [id, sim.db.genre(id).name]), pair)
+	var pair2 := HBoxContainer.new()
+	pair2.add_theme_constant_override("separation", 12)
+	center_box.add_child(pair2)
 	var plat := _option_row("Platform", sim.available_platforms().map(func(id):
 		var p := sim.db.platform(id)
-		return [id, "%s  (%s players)" % [p.name, sim.money(sim.platform_audience(id))]]))
-	var size := _option_row("Size", sim.available_sizes().map(func(id): return [id, sim.db.balance.sizes[id].name]))
-	var hint := _label(center_box, "")
+		return [id, "%s  (%s players)" % [p.name, sim.money(sim.platform_audience(id))]]), pair2)
+	plat.get_parent().size_flags_stretch_ratio = 2.2
+	var size := _option_row("Size", sim.available_sizes().map(func(id): return [id, sim.db.balance.sizes[id].name]), pair2)
+	size.custom_minimum_size = Vector2(90, 0)
+	# Match and fee, as a soft strip of stars and a price.
+	var strip := PanelContainer.new()
+	strip.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.SOFT, 12, Vector2(12, 10)))
+	center_box.add_child(strip)
+	var srow := HBoxContainer.new()
+	strip.add_child(srow)
+	var mcol := VBoxContainer.new()
+	mcol.add_theme_constant_override("separation", 3)
+	mcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	srow.add_child(mcol)
+	mcol.add_child(UiTheme.field_label("Topic and genre match"))
+	var star_slot := HBoxContainer.new()
+	mcol.add_child(star_slot)
+	var fcol := VBoxContainer.new()
+	fcol.add_theme_constant_override("separation", 3)
+	srow.add_child(fcol)
+	fcol.add_child(UiTheme.field_label("Licence fee"))
+	var fee_l := Label.new()
+	fee_l.add_theme_font_override("font", UiTheme.font("Bold"))
+	fee_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	fcol.add_child(fee_l)
 	var update_hint := func(_i):
 		var combo := "%s/%s" % [_opt(topic), _opt(genre)]
 		var known: Dictionary = sim.state.known
-		var match_text: String = MATCH_WORDS[int(known[combo])] if known.has(combo) else "Match unknown: try it and find out"
-		var fee := sim.price(float(sim.db.platform(_opt(plat)).license_fee))
-		hint.text = "%s\nLicense fee: $%s" % [match_text, sim.money(fee)]
+		_clear(star_slot)
+		if known.has(combo):
+			var m := int(known[combo])
+			star_slot.add_child(UiTheme.stars({1: 1, 2: 3, 3: 5}.get(m, 0)))
+			var w := Label.new()
+			w.text = MATCH_WORDS[m]
+			w.add_theme_font_size_override("font_size", 13)
+			star_slot.add_child(w)
+		else:
+			star_slot.add_child(UiTheme.stars(0))
+			var w := Label.new()
+			w.text = "Unknown: try it and find out"
+			w.add_theme_font_size_override("font_size", 13)
+			w.add_theme_color_override("font_color", UiTheme.MUTED)
+			star_slot.add_child(w)
+		fee_l.text = "$%s" % sim.money(sim.price(float(sim.db.platform(_opt(plat)).license_fee)))
 	for o in [topic, genre, plat]:
 		o.item_selected.connect(update_hint)
 	update_hint.call(0)
 	var err_label := _label(center_box, "")
 	err_label.add_theme_color_override("font_color", UiTheme.BAD)
+	err_label.visible = false
 	var start := Button.new()
 	start.text = "Start development"
 	UiTheme.primary(start)
@@ -1200,15 +1505,16 @@ func _build_plan() -> void:
 		var err := sim.start_project(title.text, _opt(topic), _opt(genre), _opt(plat), _opt(size))
 		if err != "":
 			err_label.text = err
+			err_label.visible = true
 		refresh())
 	center_box.add_child(start)
-	_label(center_box, "Time keeps running while you plan. Monthly costs: $%s living costs plus salaries and rent." % sim.money(sim.price(float(sim.db.balance.living_cost_month))))
+	_muted(center_box, "Time keeps running while you plan. Monthly costs: $%s living costs plus salaries and rent." % sim.money(sim.price(float(sim.db.balance.living_cost_month))))
 
 
 func _build_effort() -> void:
 	var p: Dictionary = sim.project()
 	var phase: int = int(p.phase)
-	_title(center_box, "%s: phase %d of 3" % [p.title, phase + 1])
+	_center_title("%s: phase %d of 3" % [p.title, phase + 1])
 	_label(center_box, "%s %s on %s. Split your team's effort for this phase." % [
 		sim.db.topic(p.topic).name, sim.db.genre(p.genre).name, sim.db.platform(p.platform).name])
 	var sliders := []
@@ -1258,7 +1564,7 @@ func _build_effort() -> void:
 
 func _build_working() -> void:
 	var p: Dictionary = sim.project()
-	_title(center_box, p.title)
+	_center_title(p.title)
 	center_refs.stage = _label(center_box, "")
 	var bar := ProgressBar.new()
 	bar.min_value = 0
@@ -1282,7 +1588,7 @@ func _update_working() -> void:
 
 func _build_release() -> void:
 	var p: Dictionary = sim.project()
-	_title(center_box, "%s is finished" % p.title)
+	_center_title("%s is finished" % p.title)
 	_label(center_box, "Design %d   Tech %d   Bugs %d" % [int(p.design), int(p.tech), int(round(float(p.bugs)))])
 	_label(center_box, "Polishing removes bugs but costs weeks of salaries and living costs.")
 	var row := HBoxContainer.new()
@@ -1312,7 +1618,7 @@ func _build_release() -> void:
 
 func _build_review() -> void:
 	var g: Dictionary = last_review.game
-	_title(center_box, "Reviews for %s" % g.title)
+	_center_title("Reviews for %s" % g.title)
 	for r in g.reviews:
 		_label(center_box, "%s: %d/10" % [r.outlet, int(r.score)])
 	var avg := _label(center_box, "Average %.1f" % float(g.score))
@@ -1338,13 +1644,13 @@ func _build_review() -> void:
 
 # ---------------------------------------------------------------- small helpers
 
-func _option_row(label_text: String, items: Array) -> OptionButton:
-	var row := HBoxContainer.new()
-	center_box.add_child(row)
-	var l := Label.new()
-	l.text = label_text
-	l.custom_minimum_size = Vector2(90, 0)
-	row.add_child(l)
+## A field: a small caps label with a dropdown under it.
+func _option_row(label_text: String, items: Array, parent: Control = null) -> OptionButton:
+	var row := VBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	(parent if parent != null else center_box).add_child(row)
+	row.add_child(UiTheme.field_label(label_text))
 	var o := OptionButton.new()
 	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	o.clip_text = true
