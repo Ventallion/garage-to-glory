@@ -83,6 +83,11 @@ var room_tool := ""            # room type being marked, or ""
 var room_corner := Vector3.INF # first corner of the room being marked
 var room_sel := -1             # id of the selected room, or -1
 var quality := "high"
+## How big the game screen's cards and buttons are, from the Menu.
+const UI_SCALES := [["small", "UI: small", 0.78], ["medium", "UI: medium", 0.9], ["large", "UI: large", 1.05]]
+var ui_scale := "medium"
+## Holds every card over the 3D view, scaled down as a whole.
+var ui: Control
 
 
 func _ready() -> void:
@@ -90,6 +95,7 @@ func _ready() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
 		quality = str(cfg.get_value("graphics", "quality", "high"))
+		ui_scale = str(cfg.get_value("interface", "scale", "medium"))
 	if RenderingServer.get_current_rendering_method() != "forward_plus" and quality != "low":
 		quality = "low"
 	show_start_screen()
@@ -176,6 +182,9 @@ func show_game_screen() -> void:
 	view_box.stretch = true
 	view_box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(view_box)
+	ui = Control.new()
+	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(ui)
 	var vp := SubViewport.new()
 	vp.msaa_3d = Viewport.MSAA_2X
 	vp.handle_input_locally = true
@@ -195,13 +204,13 @@ func show_game_screen() -> void:
 	studio_bar = HBoxContainer.new()
 	studio_bar.position = Vector2(22, 20)
 	studio_bar.add_theme_constant_override("separation", 8)
-	add_child(studio_bar)
-	menu_card = _card(self, 14)
+	ui.add_child(studio_bar)
+	menu_card = _card(ui, 14)
 	menu_card.position = Vector2(22, 74)
 	menu_card.visible = false
 
 	# Top right: the current game.
-	project_card = _card(self, 18)
+	project_card = _card(ui, 18)
 	project_card.custom_minimum_size = Vector2(420, 0)
 	project_card.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	project_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -221,7 +230,7 @@ func show_game_screen() -> void:
 	dock_style.content_margin_top = 10
 	dock_style.content_margin_bottom = 8
 	dock.add_theme_stylebox_override("panel", dock_style)
-	add_child(dock)
+	ui.add_child(dock)
 	menu_row = HBoxContainer.new()
 	menu_row.add_theme_constant_override("separation", 10)
 	dock.add_child(menu_row)
@@ -244,7 +253,7 @@ func show_game_screen() -> void:
 		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		col.add_child(l)
 		side_buttons[m[0]] = b
-	side_card = _card(self, 18)
+	side_card = _card(ui, 18)
 	side_card.custom_minimum_size = Vector2(430, 0)
 	side_card.position = Vector2(22, 74)
 	side_card.visible = false
@@ -255,7 +264,7 @@ func show_game_screen() -> void:
 	left_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	side_scroll.add_child(left_box)
 
-	sales_card = _card(self, 14, 16)
+	sales_card = _card(ui, 14, 16)
 	sales_card.custom_minimum_size = Vector2(360, 0)
 	sales_card.position = Vector2(22, 78)
 	sales_card.visible = false
@@ -264,7 +273,7 @@ func show_game_screen() -> void:
 	sales_card.add_child(sales_box)
 
 	# The bigger menu each round button opens, just above the buttons.
-	hub_card = _card(self, 18)
+	hub_card = _card(ui, 18)
 	hub_card.custom_minimum_size = Vector2(640, 0)
 	hub_card.visible = false
 	hub_box = VBoxContainer.new()
@@ -275,8 +284,8 @@ func show_game_screen() -> void:
 	toast_box = VBoxContainer.new()
 	toast_box.custom_minimum_size = Vector2(380, 0)
 	toast_box.add_theme_constant_override("separation", 8)
-	add_child(toast_box)
-	status_card = _card(self, 16)
+	ui.add_child(toast_box)
+	status_card = _card(ui, 16)
 	status_card.custom_minimum_size = Vector2(380, 0)
 	var srow := HBoxContainer.new()
 	status_card.add_child(srow)
@@ -335,13 +344,13 @@ func show_game_screen() -> void:
 		speeds.add_child(b)
 
 	# Build mode: tools along the top, catalog in the lower left.
-	tool_card = _card(self, 10, 16)
+	tool_card = _card(ui, 10, 16)
 	tool_card.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	tool_card.position.y = 16
 	build_bar = HBoxContainer.new()
 	build_bar.add_theme_constant_override("separation", 8)
 	tool_card.add_child(build_bar)
-	catalog_card = _card(self, 16)
+	catalog_card = _card(ui, 16)
 	catalog_card.custom_minimum_size = Vector2(760, 0)
 	catalog_box = VBoxContainer.new()
 	catalog_card.add_child(catalog_box)
@@ -393,10 +402,33 @@ func _muted(parent: Control, text: String) -> Label:
 
 
 ## Keeps the cards in their corners and short enough to fit the screen.
+## The UI's scale: the player's size choice, made relative to a 1080p screen
+## so the cards take the same share of any screen.
+func _ui_factor() -> float:
+	var base := 0.9
+	for u in UI_SCALES:
+		if u[0] == ui_scale:
+			base = u[2]
+	return clamp(base * size.y / 1080.0, 0.45, 2.0)
+
+
+func set_ui_scale(id: String) -> void:
+	ui_scale = id
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("interface", "scale", id)
+	cfg.save(SETTINGS_PATH)
+	_place_cards()
+
+
 func _place_cards() -> void:
 	if view_box == null or not is_instance_valid(status_card):
 		return
-	var screen := size
+	var k := _ui_factor()
+	ui.scale = Vector2(k, k)
+	ui.position = Vector2.ZERO
+	ui.size = size / k
+	var screen := ui.size
 	status_card.reset_size()
 	status_card.position = Vector2(screen.x - 22 - status_card.size.x, screen.y - 20 - status_card.size.y)
 	toast_box.reset_size()
@@ -1015,6 +1047,13 @@ func _fill_menu() -> void:
 	gfx.selected = QUALITY.find(quality)
 	gfx.item_selected.connect(func(i): set_quality(QUALITY[i]))
 	box.add_child(gfx)
+	var uis := OptionButton.new()
+	for i in UI_SCALES.size():
+		uis.add_item(UI_SCALES[i][1], i)
+		if UI_SCALES[i][0] == ui_scale:
+			uis.selected = i
+	uis.item_selected.connect(func(i): set_ui_scale(UI_SCALES[i][0]))
+	box.add_child(uis)
 	var quit_btn := Button.new()
 	quit_btn.text = "Quit to title"
 	quit_btn.pressed.connect(func(): show_start_screen())
