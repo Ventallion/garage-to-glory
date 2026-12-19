@@ -30,9 +30,14 @@ func _initialize() -> void:
 	press("Continue")
 	await process_frame
 	expect(main.center_key.begins_with("plan"), "back to planning")
-	press("Hire someone")
+	# Corner menus: each opens its card.
+	for tab in ["games", "research", "money", "news"]:
+		main._on_menu(tab)
+		await process_frame
+		expect(main.side_card.visible and main.side_tab == tab, tab + " card opens")
+	main._on_menu("team")
 	await process_frame
-	press("Open research (%d points)" % int(main.sim.state.rp))
+	press("Hire someone")
 	await process_frame
 	# Jobs: the founder's job menu sets the job in the sim.
 	var job := find_option(main)
@@ -57,8 +62,9 @@ func _initialize() -> void:
 	press_prefix("Office")
 	await process_frame
 	# Build mode: buy a desk and place it on free floor.
-	press("Build mode")
+	main._on_menu("build")
 	await process_frame
+	expect(main.catalog_card.visible and not main.project_card.visible, "build mode shows the catalog")
 	var desks: int = main.sim.capacity()
 	press_prefix("Desk and chair")
 	main._on_floor_hovered(Vector3(2.0, 0, 2.0))
@@ -73,22 +79,34 @@ func _initialize() -> void:
 	expect(is_equal_approx(float(moved.z), -1.0), "desk moved")
 	# Rooms: mark a research lab around that desk, seat the founder there,
 	# put walls up and hang a poster on them.
-	press("Research lab")
+	press("Rooms")
+	await process_frame
+	press_prefix("Research lab")
 	main._on_floor_hovered(Vector3(0.5, 0, -2.75))
 	main._on_floor_clicked(Vector3(0.5, 0, -2.75), MOUSE_BUTTON_LEFT)
 	main._on_floor_hovered(Vector3(3.75, 0, 0.75))
 	main._on_floor_clicked(Vector3(3.75, 0, 0.75), MOUSE_BUTTON_LEFT)
 	await process_frame
 	expect(main.sim.studio().rooms.size() == 1, "room marked")
+	press("Done building")
+	await process_frame
+	main._on_menu("team")
+	await process_frame
 	var seat := find_seat_option(main)
 	expect(seat != null, "room seat menu shown")
 	seat.item_selected.emit(1)
 	await process_frame
 	var founder: Dictionary = main.sim.state.staff[0]
 	expect(main.sim.job_of(founder) == "research", "founder works on research in the lab")
+	main._on_menu("build")
+	await process_frame
+	main._on_floor_clicked(Vector3(1.0, 0, 0.0), MOUSE_BUTTON_LEFT)
+	await process_frame
 	press_prefix("Build walls")
 	await process_frame
 	expect(main.sim.studio().rooms[0].walls, "walls built")
+	press("Decor")
+	await process_frame
 	press_prefix("Poster")
 	main._on_floor_hovered(Vector3(1.0, 0, -2.4))
 	main._on_floor_clicked(Vector3(1.0, 0, -2.4), MOUSE_BUTTON_LEFT)
@@ -98,6 +116,8 @@ func _initialize() -> void:
 	await process_frame
 	main.set_quality("medium")
 	main.set_quality("high")
+	press("Menu")
+	await process_frame
 	press("Save")
 	await process_frame
 	print("UI smoke test passed: %s released, score %.1f" % [main.sim.state.games[0].title, main.sim.state.games[0].score])

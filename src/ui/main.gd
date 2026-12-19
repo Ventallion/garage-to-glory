@@ -1,9 +1,11 @@
 extends Control
-## Placeholder UI: plain Godot controls, built in code, around the 3D studio.
-## All rules live in Simulation; this script only shows state and sends choices.
+## The game's screens, built in code over the 3D studio (UI direction A:
+## corner menus). All rules live in Simulation; this script only shows state
+## and sends choices. Colours, fonts and shared widgets come from UiTheme.
 
 const Simulation = preload("res://src/sim/simulation.gd")
 const StudioView = preload("res://src/view3d/studio_view.gd")
+const UiTheme = preload("res://src/ui/ui_theme.gd")
 const SAVE_PATH := "user://save1.json"
 const SETTINGS_PATH := "user://settings.cfg"
 ## Godot reads this file at start-up (application/config/project_settings_override),
@@ -16,6 +18,16 @@ const SNAP := 0.25
 ## Seconds per game week at each speed. Speed 0 is paused.
 const SPEEDS := [0.0, 1.0, 0.45, 0.15]
 const MATCH_WORDS := {1: "Poor match", 2: "Fine match", 3: "Great match"}
+## Corner menu: id, label, button colour.
+const MENUS := [
+	["build", "Build", Color("f0806a")], ["team", "Team", Color("3fa7a0")],
+	["games", "Games", Color("9a7fd9")], ["research", "Research", Color("7fa6d9")],
+	["money", "Money", Color("e0a21c")], ["news", "News", Color("8c9bb0")],
+]
+const FACE_COLORS := [Color("e8c27a"), Color("7fc8a9"), Color("b59ad9"), Color("7fa6d9"), Color("d99a7f")]
+## Catalog swatch colours until items get proper thumbnails.
+const TILE_COLORS := {"desk": "c9c3a8", "plant": "7fc8a9", "armchair": "6b5a4a", "shelves": "cfc6b6",
+	"fridge": "e9e9e4", "whiteboard": "dfe6ee", "arcade": "5b4fa0", "poster": "1f3a5f", "awards": "6b4a30"}
 
 var sim: Simulation
 var speed := 0
@@ -25,18 +37,29 @@ var top: Dictionary = {}
 var speed_buttons: Array = []
 var left_box: VBoxContainer
 var center_box: VBoxContainer
-var games_box: VBoxContainer
-var log_label: RichTextLabel
+var side_tab := ""             # which corner-menu card is open, or ""
+var side_buttons: Dictionary = {}
+var side_card: PanelContainer
+var side_scroll: ScrollContainer
+var menu_row: HBoxContainer
+var menu_card: PanelContainer
+var project_card: PanelContainer
+var project_scroll: ScrollContainer
+var status_card: PanelContainer
+var toast_box: VBoxContainer
+var tool_card: PanelContainer
+var catalog_card: PanelContainer
+var catalog_box: VBoxContainer
+var catalog_tab := "furniture"
 var center_key := ""
 var center_refs: Dictionary = {}
 var last_review: Dictionary = {}
 var show_hiring := false
-var show_research := false
 
 var view: StudioView
 var view_box: SubViewportContainer
 var studio_bar: HBoxContainer
-var build_bar: HFlowContainer
+var build_bar: HBoxContainer
 var build_on := false
 var build_item := ""
 var build_index := -1
@@ -50,9 +73,7 @@ var quality := "high"
 
 
 func _ready() -> void:
-	var t := Theme.new()
-	t.default_font_size = 15
-	theme = t
+	theme = UiTheme.make()
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
 		quality = str(cfg.get_value("graphics", "quality", "high"))
@@ -68,31 +89,33 @@ func show_start_screen(message := "") -> void:
 	sim = null
 	speed = 0
 	var bg := ColorRect.new()
-	bg.color = Color("1d2430")
+	bg.color = Color("2f3a4f")
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var cc := CenterContainer.new()
 	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(cc)
+	var card := _card(cc, 32, 24)
 	var box := VBoxContainer.new()
 	box.custom_minimum_size = Vector2(420, 0)
 	box.add_theme_constant_override("separation", 12)
-	cc.add_child(box)
+	card.add_child(box)
 	var title := Label.new()
 	title.text = "Garage to Glory"
 	title.add_theme_font_size_override("font_size", 40)
+	title.add_theme_font_override("font", UiTheme.font("ExtraBold"))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
-	var sub := Label.new()
-	sub.text = "From a garage in 1972 to a media empire.\nSlice 0.2: placeholder screens around the 3D studio."
+	var sub := _muted(box, "From a garage in 1972 to a media empire.")
+	sub.add_theme_font_size_override("font_size", 15)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(sub)
 	var name_edit := LineEdit.new()
 	name_edit.placeholder_text = "Studio name"
 	name_edit.text = "Garage Studio"
 	box.add_child(name_edit)
 	var start := Button.new()
 	start.text = "Start in January 1972"
+	UiTheme.primary(start)
 	start.pressed.connect(func():
 		sim = Simulation.new()
 		sim.new_game(name_edit.text)
@@ -113,89 +136,33 @@ func show_start_screen(message := "") -> void:
 	if message != "":
 		var m := Label.new()
 		m.text = message
-		m.modulate = Color("ff9a8a")
+		m.add_theme_color_override("font_color", UiTheme.CORAL)
 		box.add_child(m)
 
 
 # ---------------------------------------------------------------- game screen
+#
+# Layout (UI direction A, corner menus): the 3D studio fills the screen.
+# Top left: studio switcher and the game menu. Top right: the card for the
+# current game. Bottom left: round menu buttons that open a side card
+# (team, games, research, money, news). Bottom right: money, date and speed,
+# with the latest news above it. Build mode swaps the menus for a tool bar
+# along the top and a catalog in the lower left, and pauses the game.
 
 func show_game_screen() -> void:
 	_clear(self)
 	center_key = ""
 	last_review = {}
+	side_tab = ""
 	var bg := ColorRect.new()
-	bg.color = Color("1d2430")
+	bg.color = Color("2f3a4f")
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 10)
-	add_child(margin)
-	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 10)
-	margin.add_child(root)
 
-	# Top bar
-	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation", 18)
-	root.add_child(bar)
-	for key in ["studio", "date", "cash", "fans", "rp"]:
-		var l := Label.new()
-		top[key] = l
-		bar.add_child(l)
-	top.studio.add_theme_font_size_override("font_size", 18)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.add_child(spacer)
-	speed_buttons = []
-	var labels := ["Pause", "1x", "2x", "4x"]
-	for i in labels.size():
-		var b := Button.new()
-		b.text = labels[i]
-		b.toggle_mode = true
-		b.pressed.connect(set_speed.bind(i))
-		speed_buttons.append(b)
-		bar.add_child(b)
-	var gfx := OptionButton.new()
-	for i in QUALITY_NAMES.size():
-		gfx.add_item(QUALITY_NAMES[i], i)
-	gfx.selected = QUALITY.find(quality)
-	gfx.item_selected.connect(func(i): set_quality(QUALITY[i]))
-	bar.add_child(gfx)
-	var save_btn := Button.new()
-	save_btn.text = "Save"
-	save_btn.pressed.connect(func():
-		var err := sim.save_to(SAVE_PATH)
-		_flash("Game saved." if err == "" else err))
-	bar.add_child(save_btn)
-	var menu_btn := Button.new()
-	menu_btn.text = "Menu"
-	menu_btn.pressed.connect(func(): show_start_screen())
-	bar.add_child(menu_btn)
-
-	# Three columns; the middle one holds the 3D studio above the game panel.
-	var cols := HBoxContainer.new()
-	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 10)
-	root.add_child(cols)
-	left_box = _panel(cols, "Team", 0.8)
-	var middle := VBoxContainer.new()
-	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	middle.size_flags_stretch_ratio = 1.8
-	middle.add_theme_constant_override("separation", 6)
-	cols.add_child(middle)
-	studio_bar = HBoxContainer.new()
-	studio_bar.add_theme_constant_override("separation", 8)
-	middle.add_child(studio_bar)
-	build_bar = HFlowContainer.new()
-	build_bar.add_theme_constant_override("h_separation", 6)
-	middle.add_child(build_bar)
 	view_box = SubViewportContainer.new()
 	view_box.stretch = true
-	view_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	view_box.size_flags_stretch_ratio = 1.4
-	middle.add_child(view_box)
+	view_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(view_box)
 	var vp := SubViewport.new()
 	vp.msaa_3d = Viewport.MSAA_2X
 	vp.handle_input_locally = true
@@ -209,56 +176,192 @@ func show_game_screen() -> void:
 	view.set_quality(quality)
 	view.floor_hovered.connect(_on_floor_hovered)
 	view.floor_clicked.connect(_on_floor_clicked)
-	center_box = _panel(middle, "", 1.0)
-	var right := _panel(cols, "Released games", 1.0)
-	games_box = VBoxContainer.new()
-	right.add_child(games_box)
-	var log_title := Label.new()
-	log_title.text = "News"
-	log_title.add_theme_font_size_override("font_size", 18)
-	right.add_child(log_title)
-	log_label = RichTextLabel.new()
-	log_label.bbcode_enabled = true
-	log_label.fit_content = true
-	log_label.scroll_active = false
-	log_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.add_child(log_label)
 
+	# Top left: studios, office lease, game menu.
+	studio_bar = HBoxContainer.new()
+	studio_bar.position = Vector2(22, 20)
+	studio_bar.add_theme_constant_override("separation", 8)
+	add_child(studio_bar)
+	menu_card = _card(self, 14)
+	menu_card.position = Vector2(22, 74)
+	menu_card.visible = false
+
+	# Top right: the current game.
+	project_card = _card(self, 18)
+	project_card.custom_minimum_size = Vector2(380, 0)
+	project_card.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	project_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	project_card.position = Vector2(-22 - 380, 20)
+	project_scroll = ScrollContainer.new()
+	project_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	project_card.add_child(project_scroll)
+	center_box = VBoxContainer.new()
+	center_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	project_scroll.add_child(center_box)
+
+	# Bottom left: round menu buttons, and the card they open.
+	menu_row = HBoxContainer.new()
+	menu_row.add_theme_constant_override("separation", 14)
+	menu_row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	menu_row.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	menu_row.position = Vector2(22, -100)
+	add_child(menu_row)
+	side_buttons = {}
+	for m in MENUS:
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 3)
+		menu_row.add_child(col)
+		var b := UiTheme.round_button(m[0], m[2])
+		b.tooltip_text = m[1]
+		b.pressed.connect(_on_menu.bind(m[0]))
+		col.add_child(b)
+		var l := Label.new()
+		l.text = m[1]
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", 13)
+		l.add_theme_font_override("font", UiTheme.font("SemiBold"))
+		UiTheme.over_label(l)
+		col.add_child(l)
+		side_buttons[m[0]] = b
+	side_card = _card(self, 18)
+	side_card.custom_minimum_size = Vector2(430, 0)
+	side_card.position = Vector2(22, 74)
+	side_card.visible = false
+	side_scroll = ScrollContainer.new()
+	side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	side_card.add_child(side_scroll)
+	left_box = VBoxContainer.new()
+	left_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side_scroll.add_child(left_box)
+
+	# Bottom right: news, then money, date and speed.
+	toast_box = VBoxContainer.new()
+	toast_box.custom_minimum_size = Vector2(380, 0)
+	toast_box.add_theme_constant_override("separation", 8)
+	add_child(toast_box)
+	status_card = _card(self, 16)
+	status_card.custom_minimum_size = Vector2(380, 0)
+	var srow := HBoxContainer.new()
+	status_card.add_child(srow)
+	var money_col := VBoxContainer.new()
+	money_col.add_theme_constant_override("separation", 0)
+	money_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	srow.add_child(money_col)
+	top.cash = Label.new()
+	top.cash.add_theme_font_size_override("font_size", 26)
+	top.cash.add_theme_font_override("font", UiTheme.font("ExtraBold"))
+	money_col.add_child(top.cash)
+	top.fans = _muted(money_col, "")
+	top.fans.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var time_col := VBoxContainer.new()
+	time_col.add_theme_constant_override("separation", 6)
+	srow.add_child(time_col)
+	top.date = Label.new()
+	top.date.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	top.date.add_theme_font_override("font", UiTheme.font("Bold"))
+	time_col.add_child(top.date)
+	var speeds := HBoxContainer.new()
+	speeds.add_theme_constant_override("separation", 4)
+	time_col.add_child(speeds)
+	speed_buttons = []
+	var labels := ["II", "1x", "2x", "4x"]
+	var tips := ["Pause", "Normal speed", "Fast", "Fastest"]
+	for i in labels.size():
+		var b := Button.new()
+		b.text = labels[i]
+		b.tooltip_text = tips[i]
+		b.toggle_mode = true
+		b.custom_minimum_size = Vector2(38, 34)
+		for state in ["normal", "hover", "pressed", "hover_pressed"]:
+			var c: Color = UiTheme.ACCENT if state.contains("pressed") else UiTheme.SOFT
+			b.add_theme_stylebox_override(state, UiTheme.box(c, 17, Vector2(6, 4)))
+		b.add_theme_font_size_override("font_size", 13)
+		b.pressed.connect(set_speed.bind(i))
+		speed_buttons.append(b)
+		speeds.add_child(b)
+
+	# Build mode: tools along the top, catalog in the lower left.
+	tool_card = _card(self, 10, 16)
+	tool_card.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	tool_card.position.y = 16
+	build_bar = HBoxContainer.new()
+	build_bar.add_theme_constant_override("separation", 8)
+	tool_card.add_child(build_bar)
+	catalog_card = _card(self, 16)
+	catalog_card.custom_minimum_size = Vector2(760, 0)
+	catalog_box = VBoxContainer.new()
+	catalog_card.add_child(catalog_box)
+
+	get_viewport().size_changed.connect(_place_cards)
 	build_on = false
 	set_speed(0)
 	refresh()
 
 
-func _panel(parent: Control, title: String, ratio: float) -> VBoxContainer:
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	panel.size_flags_stretch_ratio = ratio
-	parent.add_child(panel)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
-	var m := MarginContainer.new()
-	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for side in ["left", "right", "top", "bottom"]:
-		m.add_theme_constant_override("margin_" + side, 10)
-	scroll.add_child(m)
-	var box := VBoxContainer.new()
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_theme_constant_override("separation", 8)
-	m.add_child(box)
-	if title != "":
-		var l := Label.new()
-		l.text = title
-		l.add_theme_font_size_override("font_size", 18)
-		box.add_child(l)
-	return box
+## A floating cream card.
+func _card(parent: Control, pad := 18, radius := 18) -> PanelContainer:
+	var c := PanelContainer.new()
+	c.add_theme_stylebox_override("panel", UiTheme.card(pad, radius))
+	parent.add_child(c)
+	return c
+
+
+func _muted(parent: Control, text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_color_override("font_color", UiTheme.MUTED)
+	l.add_theme_font_size_override("font_size", 13)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(l)
+	return l
+
+
+## Keeps the cards in their corners and short enough to fit the screen.
+func _place_cards() -> void:
+	if view_box == null or not is_instance_valid(status_card):
+		return
+	var screen := size
+	status_card.reset_size()
+	status_card.position = Vector2(screen.x - 22 - status_card.size.x, screen.y - 20 - status_card.size.y)
+	toast_box.reset_size()
+	toast_box.position = Vector2(screen.x - 22 - toast_box.size.x, status_card.position.y - 10 - toast_box.size.y)
+	menu_row.position = Vector2(22, screen.y - 20 - menu_row.get_combined_minimum_size().y)
+	var limit_right: float = toast_box.position.y - 40
+	project_scroll.custom_minimum_size = Vector2(0, min(center_box.get_combined_minimum_size().y, max(limit_right - 60, 160)))
+	project_card.reset_size()
+	project_card.position = Vector2(screen.x - 22 - project_card.size.x, 20)
+	var side_limit: float = menu_row.position.y - 74 - 50
+	side_scroll.custom_minimum_size = Vector2(0, min(left_box.get_combined_minimum_size().y, max(side_limit, 160)))
+	side_card.reset_size()
+	tool_card.reset_size()
+	tool_card.position = Vector2((screen.x - tool_card.size.x) / 2.0, 16)
+	catalog_card.reset_size()
+	catalog_card.position = Vector2(18, screen.y - 16 - catalog_card.size.y)
+
+
+func _on_menu(name: String) -> void:
+	if name == "build":
+		_set_build(true)
+		return
+	side_tab = "" if side_tab == name else name
+	menu_card.visible = false
+	refresh()
+
+
+func _set_build(on: bool) -> void:
+	build_on = on
+	_cancel_build()
+	room_sel = -1
+	side_tab = ""
+	if on:
+		set_speed(0)
+	refresh()
 
 
 func set_speed(i: int) -> void:
 	if sim == null:
 		return
-	if i > 0 and (sim.any_awaiting() or sim.state.game_over or not last_review.is_empty()):
+	if i > 0 and (sim.any_awaiting() or sim.state.game_over or not last_review.is_empty() or build_on):
 		i = 0
 	speed = i
 	timer = 0.0
@@ -291,40 +394,103 @@ func refresh() -> void:
 	if sim == null:
 		return
 	var s := sim.state
-	top.studio.text = s.studio_name
+	top.cash.text = "$%s" % sim.money(s.cash)
+	top.cash.add_theme_color_override("font_color", UiTheme.BAD if float(s.cash) < 0.0 else UiTheme.INK)
+	top.fans.text = "%s fans · %d research" % [sim.money(s.fans), int(s.rp)]
 	top.date.text = sim.date_text()
-	top.cash.text = "Cash $%s" % sim.money(s.cash)
-	top.cash.modulate = Color("ff9a8a") if float(s.cash) < 0.0 else Color.WHITE
-	top.fans.text = "Fans %s" % sim.money(s.fans)
-	top.rp.text = "Research %d" % int(s.rp)
+	for k in side_buttons:
+		side_buttons[k].set_pressed_no_signal(k == side_tab or (k == "build" and build_on))
+	menu_row.visible = not build_on
+	studio_bar.visible = not build_on
+	status_card.visible = not build_on
+	toast_box.visible = not build_on
+	project_card.visible = not build_on
+	side_card.visible = side_tab != "" and not build_on
+	tool_card.visible = build_on
+	catalog_card.visible = build_on
 	_refresh_studio_bar()
 	_refresh_build_bar()
 	_refresh_view()
-	_refresh_left()
-	_refresh_right()
+	_refresh_side()
+	_refresh_toasts()
 	_refresh_center()
+	_place_cards.call_deferred()
 
 
-func _refresh_left() -> void:
-	_clear(left_box, 1)
+func _refresh_side() -> void:
+	_clear(left_box)
+	match side_tab:
+		"team":
+			_fill_team()
+		"games":
+			_fill_games()
+		"research":
+			_fill_research()
+		"money":
+			_fill_money()
+		"news":
+			_fill_news()
+
+
+func _side_title(text: String) -> void:
+	var row := HBoxContainer.new()
+	left_box.add_child(row)
+	var t := _title(row, text)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var x := Button.new()
+	x.text = "Close"
+	x.pressed.connect(func(): side_tab = ""; refresh())
+	row.add_child(x)
+
+
+func _sep(parent: Control) -> void:
+	var line := ColorRect.new()
+	line.color = UiTheme.LINE
+	line.custom_minimum_size = Vector2(0, 1)
+	parent.add_child(line)
+
+
+func _fill_team() -> void:
 	var s := sim.state
 	var st := sim.studio()
-	_label(left_box, "%s: %d of %d desks used" % [st.name, sim.staff_in().size(), sim.capacity()], true)
-	for p in sim.staff_in():
+	_side_title("Team")
+	_muted(left_box, "%s · %d of %d desks used" % [st.name, sim.staff_in().size(), sim.capacity()])
+	var staff_list := sim.staff_in()
+	for pi in staff_list.size():
+		var p: Dictionary = staff_list[pi]
+		_sep(left_box)
 		var name_row := HBoxContainer.new()
 		left_box.add_child(name_row)
+		var face := Panel.new()
+		face.custom_minimum_size = Vector2(36, 36)
+		face.add_theme_stylebox_override("panel", UiTheme.box(FACE_COLORS[pi % FACE_COLORS.size()], 18))
+		name_row.add_child(face)
+		var who := VBoxContainer.new()
+		who.add_theme_constant_override("separation", 0)
+		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_row.add_child(who)
 		var l := Label.new()
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var pay := "" if p.founder else ", $%s/mo" % sim.money(sim.price(p.salary))
-		l.text = "%s  D %d  T %d%s" % [p.name, int(p.design), int(p.tech), pay]
-		name_row.add_child(l)
+		l.text = p.name
+		l.add_theme_font_override("font", UiTheme.font("Bold"))
+		who.add_child(l)
+		var pay := "" if p.founder else " · $%s/mo" % sim.money(sim.price(p.salary))
+		_muted(who, "Design %d · Tech %d%s" % [int(p.design), int(p.tech), pay])
+		var in_room := sim.room_of(p)
+		if not in_room.is_empty():
+			var rt: Dictionary = sim.db.room_type(in_room.type)
+			var chip := Label.new()
+			chip.text = rt.name
+			chip.add_theme_font_size_override("font_size", 12)
+			chip.add_theme_font_override("font", UiTheme.font("Bold"))
+			chip.add_theme_stylebox_override("normal", UiTheme.box(Color(str(rt.color)).lightened(0.45), 8, Vector2(8, 3)))
+			name_row.add_child(chip)
 		var job_row := HBoxContainer.new()
 		left_box.add_child(job_row)
 		var job := OptionButton.new()
 		job.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		job.clip_text = true
 		for j in Simulation.JOBS.size():
 			job.add_item(Simulation.JOB_NAMES[Simulation.JOBS[j]], j)
-		var in_room := sim.room_of(p)
 		job.selected = Simulation.JOBS.find(sim.job_of(p))
 		if in_room.is_empty():
 			job.tooltip_text = "Design & Tech splits time. A specialist puts all their time into one kind of work, with a bonus when it's their best skill. Polish fixes bugs as you go. Research earns research points every week."
@@ -335,6 +501,8 @@ func _refresh_left() -> void:
 		job_row.add_child(job)
 		if not st.rooms.is_empty():
 			var seat := OptionButton.new()
+			seat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			seat.clip_text = true
 			seat.tooltip_text = "Which room their desk is in. A desk in a room takes that room's job."
 			seat.add_item("Open floor (%d free)" % sim.free_desks_in(int(st.id), -1), -1)
 			seat.set_item_metadata(0, -1)
@@ -347,6 +515,8 @@ func _refresh_left() -> void:
 				seat.selected = 0
 			seat.item_selected.connect(func(i): _flash(sim.seat_in_room(int(p.id), int(seat.get_item_metadata(i)))); refresh())
 			job_row.add_child(seat)
+		var act_row := HBoxContainer.new()
+		left_box.add_child(act_row)
 		for other in s.studios:
 			if int(other.id) == int(st.id):
 				continue
@@ -354,24 +524,28 @@ func _refresh_left() -> void:
 			mv.text = "To %s" % other.name.to_lower()
 			mv.disabled = sim.free_seats(int(other.id)) <= 0
 			mv.pressed.connect(func(): _flash(sim.move_staff(int(p.id), int(other.id))); refresh())
-			job_row.add_child(mv)
+			act_row.add_child(mv)
 		if not p.founder:
 			var f := Button.new()
 			f.text = "Let go"
 			f.pressed.connect(func(): _flash(sim.fire(int(p.id))); refresh())
-			job_row.add_child(f)
+			act_row.add_child(f)
+	_sep(left_box)
 	var hb := Button.new()
 	hb.text = "Hide candidates" if show_hiring else "Hire someone"
+	if not show_hiring:
+		UiTheme.primary(hb)
 	hb.pressed.connect(func(): show_hiring = not show_hiring; refresh())
 	left_box.add_child(hb)
 	if show_hiring:
-		_label(left_box, "New candidates each month. Hiring fee $%s. They join the %s." % [sim.money(sim.hire_fee()), st.name.to_lower()])
+		_muted(left_box, "New candidates each month. Hiring fee $%s. They join the %s." % [sim.money(sim.hire_fee()), st.name.to_lower()])
 		for c in s.candidates:
 			var row := HBoxContainer.new()
 			left_box.add_child(row)
 			var l := Label.new()
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			l.text = "%s  D %d  T %d, $%s/mo" % [c.name, int(c.design), int(c.tech), sim.money(sim.price(c.salary))]
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.text = "%s · D %d · T %d · $%s/mo" % [c.name, int(c.design), int(c.tech), sim.money(sim.price(c.salary))]
 			row.add_child(l)
 			var h := Button.new()
 			h.text = "Hire"
@@ -382,46 +556,141 @@ func _refresh_left() -> void:
 				refresh())
 			row.add_child(h)
 
-	_label(left_box, "Research", true)
-	var rb := Button.new()
-	rb.text = "Hide research" if show_research else "Open research (%d points)" % int(s.rp)
-	rb.pressed.connect(func(): show_research = not show_research; refresh())
-	left_box.add_child(rb)
-	if show_research:
-		for r in sim.db.research:
-			var row := HBoxContainer.new()
-			left_box.add_child(row)
-			var l := Label.new()
-			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			l.autowrap_mode = TextServer.AUTOWRAP_WORD
-			l.text = r.name
-			row.add_child(l)
-			var b := Button.new()
-			if sim.has_research(r.id):
-				b.text = "Done"
-				b.disabled = true
-			else:
-				b.text = "%d pts" % int(r.cost)
-				b.disabled = float(s.rp) < float(r.cost)
-				b.pressed.connect(func(): _flash(sim.buy_research(r.id)); refresh())
-			row.add_child(b)
 
-
-func _refresh_right() -> void:
-	_clear(games_box)
+func _fill_research() -> void:
 	var s := sim.state
+	_side_title("Research")
+	_muted(left_box, "%d research points. Research staff and released games earn more." % int(s.rp))
+	for r in sim.db.research:
+		_sep(left_box)
+		var row := HBoxContainer.new()
+		left_box.add_child(row)
+		var l := Label.new()
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.text = r.name
+		row.add_child(l)
+		var b := Button.new()
+		if sim.has_research(r.id):
+			b.text = "Done"
+			b.disabled = true
+		else:
+			b.text = "%d pts" % int(r.cost)
+			b.disabled = float(s.rp) < float(r.cost)
+			b.pressed.connect(func(): _flash(sim.buy_research(r.id)); refresh())
+		row.add_child(b)
+
+
+func _fill_games() -> void:
+	var s := sim.state
+	_side_title("Released games")
 	if s.games.is_empty():
-		_label(games_box, "Nothing released yet.")
+		_muted(left_box, "Nothing released yet.")
 	for i in range(s.games.size() - 1, -1, -1):
 		var g: Dictionary = s.games[i]
+		_sep(left_box)
+		var row := HBoxContainer.new()
+		left_box.add_child(row)
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 0)
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(col)
+		var t := Label.new()
+		t.text = "%s (%s)" % [g.title, g.year]
+		t.add_theme_font_override("font", UiTheme.font("Bold"))
+		col.add_child(t)
 		var on_sale := "on sale" if int(g.week) < g.weekly.size() else "off shelves"
-		_label(games_box, "%s (%s)  %.1f/10\n   %s copies, $%s, %s" % [
-			g.title, g.year, float(g.score), sim.money(g.units), sim.money(g.revenue), on_sale])
-	var lines := []
-	var log_list: Array = s.log
-	for i in range(log_list.size() - 1, max(log_list.size() - 15, 0) - 1, -1):
-		lines.append("[color=#8fa3bf]%s[/color]  %s" % [log_list[i].date, log_list[i].text])
-	log_label.text = "\n".join(lines)
+		_muted(col, "%s copies · $%s · %s" % [sim.money(g.units), sim.money(g.revenue), on_sale])
+		var sc := Label.new()
+		sc.text = "%.1f" % float(g.score)
+		sc.add_theme_font_size_override("font_size", 20)
+		sc.add_theme_font_override("font", UiTheme.font("ExtraBold"))
+		sc.add_theme_color_override("font_color", UiTheme.GOOD if float(g.score) >= 7.0 else (UiTheme.BAD if float(g.score) < 5.0 else UiTheme.INK))
+		row.add_child(sc)
+	if not s.awards.is_empty():
+		_sep(left_box)
+		_label(left_box, "Awards", true)
+		for a in s.awards:
+			_muted(left_box, "%s (%d)" % [a.name, int(a.year)])
+
+
+func _fill_money() -> void:
+	var s := sim.state
+	_side_title("Money")
+	var salaries := 0.0
+	for p in s.staff:
+		if not p.founder:
+			salaries += sim.price(float(p.salary))
+	var rent := 0.0
+	for st in s.studios:
+		rent += sim.price(float(sim.db.rooms[st.kind].rent_month))
+	var living := sim.price(float(sim.db.balance.living_cost_month))
+	var rows := [["Cash", float(s.cash)], ["Salaries a month", -salaries], ["Rent a month", -rent], ["Living costs a month", -living]]
+	for r in rows:
+		var row := HBoxContainer.new()
+		left_box.add_child(row)
+		var l := Label.new()
+		l.text = r[0]
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(l)
+		var v := Label.new()
+		v.text = "%s$%s" % ["-" if r[1] < 0.0 else "", sim.money(abs(r[1]))]
+		v.add_theme_font_override("font", UiTheme.font("Bold"))
+		row.add_child(v)
+	_sep(left_box)
+	var total := salaries + rent + living
+	var l2 := _label(left_box, "About $%s goes out each month, before any game sales." % sim.money(total))
+	if float(s.cash) < total * 2.0:
+		l2.add_theme_color_override("font_color", UiTheme.BAD)
+
+
+func _fill_news() -> void:
+	_side_title("News")
+	var log_list: Array = sim.state.log
+	for i in range(log_list.size() - 1, max(log_list.size() - 30, 0) - 1, -1):
+		var row := HBoxContainer.new()
+		left_box.add_child(row)
+		var d := Label.new()
+		d.text = log_list[i].date
+		d.custom_minimum_size = Vector2(96, 0)
+		d.add_theme_color_override("font_color", UiTheme.MUTED)
+		d.add_theme_font_size_override("font_size", 13)
+		row.add_child(d)
+		var l := Label.new()
+		l.text = log_list[i].text
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.add_theme_font_size_override("font_size", 14)
+		row.add_child(l)
+
+
+## The latest two news lines, as small cards above the money card.
+func _refresh_toasts() -> void:
+	_clear(toast_box)
+	var log_list: Array = sim.state.log
+	for i in range(log_list.size() - 1, max(log_list.size() - 2, 0) - 1, -1):
+		var text: String = log_list[i].text
+		var c := _card(toast_box, 12, 14)
+		var row := HBoxContainer.new()
+		c.add_child(row)
+		var dot := Panel.new()
+		dot.custom_minimum_size = Vector2(12, 12)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var col := UiTheme.SKY
+		if text.begins_with("Award"):
+			col = UiTheme.GOLD
+		elif text.contains("joins") or text.contains("Hired"):
+			col = UiTheme.ACCENT
+		elif text.contains("bankrupt") or text.contains("can't") or text.contains("No "):
+			col = UiTheme.CORAL
+		dot.add_theme_stylebox_override("panel", UiTheme.box(col, 6, Vector2.ZERO))
+		row.add_child(dot)
+		var l := Label.new()
+		l.text = text
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.add_theme_font_size_override("font_size", 14)
+		row.add_child(l)
 
 
 # ---------------------------------------------------------------- studios and 3D view
@@ -429,10 +698,11 @@ func _refresh_right() -> void:
 func _refresh_studio_bar() -> void:
 	_clear(studio_bar)
 	for st in sim.state.studios:
-		var b := Button.new()
+		var b := UiTheme.pill(Button.new())
 		var p: Dictionary = st.project
-		var doing: String = "idle" if p.is_empty() else ("needs you" if st.awaiting != "" else p.title)
-		b.text = "%s (%d/%d) - %s" % [st.name, sim.staff_in(int(st.id)).size(), sim.capacity(int(st.id)), doing]
+		var doing: String = "" if p.is_empty() else (" · needs you" if st.awaiting != "" else "")
+		b.text = "%s · %d%s" % [st.name, sim.staff_in(int(st.id)).size(), doing]
+		b.tooltip_text = "%d of %d desks. %s" % [sim.staff_in(int(st.id)).size(), sim.capacity(int(st.id)), "Idle" if p.is_empty() else "Working on " + str(p.title)]
 		b.toggle_mode = true
 		b.button_pressed = int(st.id) == int(sim.state.active_studio)
 		b.pressed.connect(func():
@@ -441,8 +711,8 @@ func _refresh_studio_bar() -> void:
 			room_sel = -1
 			refresh())
 		studio_bar.add_child(b)
-	if not sim.has_office():
-		var o := Button.new()
+	if not sim.has_office() and not build_on:
+		var o := UiTheme.pill(Button.new())
 		o.text = "Lease an office ($%s)" % sim.money(sim.office_lease_fee())
 		var why := sim.office_blocker()
 		o.disabled = why != ""
@@ -454,44 +724,63 @@ func _refresh_studio_bar() -> void:
 			_flash(err)
 			refresh())
 		studio_bar.add_child(o)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	studio_bar.add_child(spacer)
-	var bm := Button.new()
-	bm.text = "Done building" if build_on else "Build mode"
-	bm.pressed.connect(func():
-		build_on = not build_on
-		_cancel_build()
-		room_sel = -1
+	var m := UiTheme.pill(Button.new())
+	m.text = "Menu"
+	m.toggle_mode = true
+	m.button_pressed = menu_card.visible
+	m.pressed.connect(func():
+		menu_card.visible = not menu_card.visible
+		_fill_menu()
 		refresh())
-	studio_bar.add_child(bm)
+	studio_bar.add_child(m)
+
+
+## The game menu: save, graphics, back to the title screen.
+func _fill_menu() -> void:
+	_clear(menu_card)
+	var box := VBoxContainer.new()
+	menu_card.add_child(box)
+	var save_btn := Button.new()
+	save_btn.text = "Save"
+	save_btn.pressed.connect(func():
+		var err := sim.save_to(SAVE_PATH)
+		_flash("Game saved." if err == "" else err))
+	box.add_child(save_btn)
+	var gfx := OptionButton.new()
+	for i in QUALITY_NAMES.size():
+		gfx.add_item(QUALITY_NAMES[i], i)
+	gfx.selected = QUALITY.find(quality)
+	gfx.item_selected.connect(func(i): set_quality(QUALITY[i]))
+	box.add_child(gfx)
+	var quit_btn := Button.new()
+	quit_btn.text = "Quit to title"
+	quit_btn.pressed.connect(func(): show_start_screen())
+	box.add_child(quit_btn)
+
+
+func _tool(text: String, on := false) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.toggle_mode = true
+	b.button_pressed = on
+	build_bar.add_child(b)
+	return b
 
 
 func _refresh_build_bar() -> void:
 	_clear(build_bar)
+	_clear(catalog_box)
 	build_msg = null
-	build_bar.visible = build_on
 	if not build_on:
 		return
-	for f in sim.db.furniture:
-		var b := Button.new()
-		b.text = "%s $%s" % [f.name, sim.money(sim.furniture_price(f.id))]
-		b.toggle_mode = true
-		b.button_pressed = build_item == f.id and build_index < 0
-		b.disabled = float(sim.state.cash) < sim.furniture_price(f.id)
-		b.pressed.connect(func():
-			build_item = f.id
-			build_index = -1
-			build_rot = 0
-			view.set_selection([])
-			refresh())
-		build_bar.add_child(b)
-	var turn := Button.new()
-	turn.text = "Turn (R)"
+	var st := sim.studio()
+	# Tool bar.
+	var turn := _tool("Turn (R)")
+	turn.toggle_mode = false
+	turn.disabled = build_item == ""
 	turn.pressed.connect(_turn)
-	build_bar.add_child(turn)
-	var sell := Button.new()
-	sell.text = "Sell"
+	var sell := _tool("Sell")
+	sell.toggle_mode = false
 	sell.disabled = build_index < 0
 	sell.pressed.connect(func():
 		var err := sim.sell_furniture(int(sim.state.active_studio), build_index)
@@ -499,19 +788,137 @@ func _refresh_build_bar() -> void:
 		if err == "":
 			_cancel_build()
 		refresh())
-	build_bar.add_child(sell)
-	var cancel := Button.new()
-	cancel.text = "Cancel (Esc)"
+	var cancel := _tool("Cancel (Esc)")
+	cancel.toggle_mode = false
 	cancel.pressed.connect(func(): _cancel_build(); refresh())
-	build_bar.add_child(cancel)
-	_build_room_tools()
+	var room := sim.studio_room(int(st.id), room_sel)
+	if not room.is_empty():
+		var div := VSeparator.new()
+		build_bar.add_child(div)
+		var kind := OptionButton.new()
+		for i in sim.db.room_types.size():
+			kind.add_item(sim.db.room_types[i].name, i)
+			if sim.db.room_types[i].id == room.type:
+				kind.selected = i
+		kind.tooltip_text = "Change what this room is for."
+		kind.item_selected.connect(func(i): _flash(sim.set_room_type(int(st.id), int(room.id), sim.db.room_types[i].id)); refresh())
+		build_bar.add_child(kind)
+		var walls := _tool("")
+		walls.toggle_mode = false
+		if room.walls:
+			walls.text = "Remove walls"
+			walls.pressed.connect(func(): _build_note(sim.remove_walls(int(st.id), int(room.id))); refresh())
+		else:
+			walls.text = "Build walls $%s" % sim.money(sim.wall_price(room))
+			walls.tooltip_text = "Walls look nice, and you can hang posters and an awards wall on them."
+			walls.disabled = float(sim.state.cash) < sim.wall_price(room)
+			walls.pressed.connect(func():
+				var err := sim.build_walls(int(st.id), int(room.id))
+				_build_note(err if err != "" else "Walls up. Hang posters or your awards on the back and left walls.")
+				refresh())
+		var del := _tool("Delete room")
+		del.toggle_mode = false
+		del.pressed.connect(func():
+			var err := sim.delete_room(int(st.id), int(room.id))
+			if err == "":
+				room_sel = -1
+			_build_note(err if err != "" else "Room removed. Its desks are open floor again.")
+			refresh())
+	build_bar.add_child(VSeparator.new())
+	var cash := Label.new()
+	cash.text = "$%s" % sim.money(sim.state.cash)
+	cash.add_theme_font_override("font", UiTheme.font("ExtraBold"))
+	cash.add_theme_font_size_override("font_size", 18)
+	cash.tooltip_text = "The game is paused while you build."
+	build_bar.add_child(cash)
+	var done := UiTheme.primary(_tool("Done building"))
+	done.toggle_mode = false
+	done.pressed.connect(func(): _set_build(false))
+
+	# Catalog: tabs, then tiles.
+	var tabs := HBoxContainer.new()
+	catalog_box.add_child(tabs)
+	var tab_list := [["furniture", "Furniture"], ["decor", "Decor"]]
+	if st.kind == "office":
+		tab_list.append(["rooms", "Rooms"])
+	if catalog_tab == "rooms" and st.kind != "office":
+		catalog_tab = "furniture"
+	for t in tab_list:
+		var b := Button.new()
+		b.text = t[1]
+		b.toggle_mode = true
+		b.button_pressed = catalog_tab == t[0]
+		b.pressed.connect(func(): catalog_tab = t[0]; refresh())
+		tabs.add_child(b)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tabs.add_child(spacer)
 	build_msg = Label.new()
-	build_msg.text = "Pick an item to buy, or click furniture in the room to move it. Computers come with each desk and upgrade by themselves."
-	if sim.studio().kind == "office":
-		build_msg.text += " Mark rooms to give desks a job; walls are optional and hold posters and awards."
+	build_msg.custom_minimum_size = Vector2(360, 0)
 	build_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	build_msg.custom_minimum_size = Vector2(400, 0)
-	build_bar.add_child(build_msg)
+	build_msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	build_msg.add_theme_color_override("font_color", UiTheme.MUTED)
+	build_msg.add_theme_font_size_override("font_size", 13)
+	tabs.add_child(build_msg)
+	var tiles := HFlowContainer.new()
+	tiles.add_theme_constant_override("h_separation", 10)
+	tiles.add_theme_constant_override("v_separation", 10)
+	catalog_box.add_child(tiles)
+	if catalog_tab == "rooms":
+		build_msg.text = "Pick a room type, then click two corners on the floor. Desks inside do that room's job."
+		for t in sim.db.room_types:
+			var b := _tile(tiles, t.name, Simulation.JOB_NAMES[str(t.job)], Color(str(t.color)), room_tool == t.id)
+			b.tooltip_text = "Mark a %s area: click one corner, then the other. Desks inside work on %s." % [t.name.to_lower(), Simulation.JOB_NAMES[str(t.job)].to_lower()]
+			b.pressed.connect(func():
+				_cancel_build()
+				room_tool = t.id
+				refresh()
+				_build_note("Click one corner of the %s room, then the opposite corner." % t.name.to_lower()))
+		return
+	build_msg.text = "Pick an item, or click furniture in the room to move it. Computers come with each desk and upgrade by themselves."
+	if st.kind == "office" and catalog_tab == "decor":
+		build_msg.text = "Posters and the awards wall hang on walls: the office's own, or a room's once it has walls."
+	for f in sim.db.furniture:
+		var is_decor: bool = f.get("wall", false) or f.id in ["plant"]
+		if (catalog_tab == "decor") != is_decor:
+			continue
+		var price := sim.furniture_price(f.id)
+		var b := _tile(tiles, f.name, "$%s" % sim.money(price), Color(str(TILE_COLORS.get(f.id, "c9c3a8"))), build_item == f.id and build_index < 0)
+		b.disabled = float(sim.state.cash) < price
+		b.pressed.connect(func():
+			_cancel_build()
+			build_item = f.id
+			refresh())
+
+
+## A catalog tile: a colour swatch, a name and a price line.
+func _tile(parent: Control, name: String, sub: String, swatch: Color, on: bool) -> Button:
+	var b := Button.new()
+	b.text = "%s\n%s" % [name, sub]
+	b.toggle_mode = true
+	b.button_pressed = on
+	b.custom_minimum_size = Vector2(108, 112)
+	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.add_theme_font_size_override("font_size", 13)
+	var img := Image.create(56, 40, false, Image.FORMAT_RGBA8)
+	img.fill(swatch)
+	b.icon = ImageTexture.create_from_image(img)
+	var normal := UiTheme.box(Color.WHITE, 14, Vector2(8, 10))
+	normal.border_color = UiTheme.SOFT
+	normal.set_border_width_all(2)
+	var sel := UiTheme.box(Color("e5f4f2"), 14, Vector2(8, 10))
+	sel.border_color = UiTheme.ACCENT
+	sel.set_border_width_all(2)
+	b.add_theme_stylebox_override("normal", normal)
+	b.add_theme_stylebox_override("hover", sel)
+	b.add_theme_stylebox_override("pressed", sel)
+	b.add_theme_stylebox_override("hover_pressed", sel)
+	b.add_theme_color_override("font_pressed_color", UiTheme.INK)
+	b.add_theme_color_override("font_hover_pressed_color", UiTheme.INK)
+	parent.add_child(b)
+	return b
 
 
 ## The uids of the desks people sit at in the active studio.
@@ -521,59 +928,6 @@ func _occupied() -> Array:
 		out.append(int(p.get("desk", -1)))
 	return out
 
-
-func _build_room_tools() -> void:
-	var st := sim.studio()
-	if st.kind != "office":
-		return
-	var sep := Label.new()
-	sep.text = "  Rooms:"
-	build_bar.add_child(sep)
-	for t in sim.db.room_types:
-		var b := Button.new()
-		b.text = t.name
-		b.toggle_mode = true
-		b.button_pressed = room_tool == t.id
-		b.tooltip_text = "Mark a %s area: click one corner, then the other. Desks inside work on %s." % [t.name.to_lower(), Simulation.JOB_NAMES[str(t.job)].to_lower()]
-		b.pressed.connect(func():
-			_cancel_build()
-			room_tool = t.id
-			_build_note("Click one corner of the %s room, then the opposite corner." % t.name.to_lower())
-			refresh())
-		build_bar.add_child(b)
-	var room := sim.studio_room(int(st.id), room_sel)
-	if room.is_empty():
-		return
-	var kind := OptionButton.new()
-	for i in sim.db.room_types.size():
-		kind.add_item(sim.db.room_types[i].name, i)
-		if sim.db.room_types[i].id == room.type:
-			kind.selected = i
-	kind.tooltip_text = "Change what this room is for."
-	kind.item_selected.connect(func(i): _flash(sim.set_room_type(int(st.id), int(room.id), sim.db.room_types[i].id)); refresh())
-	build_bar.add_child(kind)
-	var walls := Button.new()
-	if room.walls:
-		walls.text = "Remove walls"
-		walls.pressed.connect(func(): _build_note(sim.remove_walls(int(st.id), int(room.id))); refresh())
-	else:
-		walls.text = "Build walls $%s" % sim.money(sim.wall_price(room))
-		walls.tooltip_text = "Walls look nice, and you can hang posters and an awards wall on them."
-		walls.disabled = float(sim.state.cash) < sim.wall_price(room)
-		walls.pressed.connect(func():
-			var err := sim.build_walls(int(st.id), int(room.id))
-			_build_note(err if err != "" else "Walls up. Hang posters or your awards on the back and left walls.")
-			refresh())
-	build_bar.add_child(walls)
-	var del := Button.new()
-	del.text = "Delete room"
-	del.pressed.connect(func():
-		var err := sim.delete_room(int(st.id), int(room.id))
-		if err == "":
-			room_sel = -1
-		_build_note(err if err != "" else "Room removed. Its desks are open floor again.")
-		refresh())
-	build_bar.add_child(del)
 
 
 func _refresh_view() -> void:
@@ -771,7 +1125,7 @@ func _refresh_center() -> void:
 			_build_review()
 		elif key.begins_with("empty"):
 			_title(center_box, "Nobody works in the %s" % sim.studio().name.to_lower())
-			_label(center_box, "Hire someone here, or move people in from your other studio with the buttons on the left.")
+			_label(center_box, "Hire someone here, or move people in from your other studio. Both are in the Team menu.")
 		elif key.begins_with("plan"):
 			_build_plan()
 		elif key.begins_with("release"):
@@ -816,9 +1170,10 @@ func _build_plan() -> void:
 		o.item_selected.connect(update_hint)
 	update_hint.call(0)
 	var err_label := _label(center_box, "")
-	err_label.modulate = Color("ff9a8a")
+	err_label.add_theme_color_override("font_color", UiTheme.BAD)
 	var start := Button.new()
 	start.text = "Start development"
+	UiTheme.primary(start)
 	start.pressed.connect(func():
 		var err := sim.start_project(title.text, _opt(topic), _opt(genre), _opt(plat), _opt(size))
 		if err != "":
@@ -865,6 +1220,7 @@ func _build_effort() -> void:
 	update.call(0.0)
 	var go := Button.new()
 	go.text = "Start phase %d" % (phase + 1)
+	UiTheme.primary(go)
 	go.pressed.connect(func():
 		var vals := []
 		for sl in sliders:
@@ -921,6 +1277,7 @@ func _build_release() -> void:
 	var mk := _option_row("Marketing", mk_items)
 	var rel := Button.new()
 	rel.text = "Release it"
+	UiTheme.primary(rel)
 	rel.pressed.connect(func():
 		var res := sim.release(int(_opt(mk)))
 		if res.has("error"):
@@ -946,12 +1303,13 @@ func _build_review() -> void:
 		var v: float = item[1]
 		var l := _label(center_box, "%s%.1f   %s" % ["+" if v >= 0.0 else "", v, item[0]])
 		if v > 0.05:
-			l.modulate = Color("9be29b")
+			l.add_theme_color_override("font_color", UiTheme.GOOD)
 		elif v < -0.05:
-			l.modulate = Color("ff9a8a")
+			l.add_theme_color_override("font_color", UiTheme.BAD)
 	_label(center_box, "+%d research points" % int(round(float(last_review.rp_gain))))
 	var b := Button.new()
 	b.text = "Continue"
+	UiTheme.primary(b)
 	b.pressed.connect(func(): last_review = {}; refresh())
 	center_box.add_child(b)
 
@@ -967,6 +1325,8 @@ func _option_row(label_text: String, items: Array) -> OptionButton:
 	row.add_child(l)
 	var o := OptionButton.new()
 	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	o.clip_text = true
+	o.custom_minimum_size = Vector2(160, 0)
 	for i in items.size():
 		o.add_item(str(items[i][1]), i)
 		o.set_item_metadata(i, items[i][0])
@@ -998,7 +1358,7 @@ func _label(parent: Control, text: String, bold := false) -> Label:
 
 
 func _flash(text: String) -> void:
-	if text == "" or log_label == null:
+	if text == "" or sim == null:
 		return
 	sim.state.log.append({"date": sim.date_text(), "text": text})
 	refresh()

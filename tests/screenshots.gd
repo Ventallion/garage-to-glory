@@ -17,8 +17,9 @@ func _initialize() -> void:
 	press("Start in January 1972")
 	main.sim.state.cash = 20000.0
 	main.show_hiring = true
-	main.refresh()
+	main._on_menu("team")
 	await shot("2_plan")
+	main._on_menu("team")
 	press("Start development")
 	await shot("3_effort")
 	for phase in 3:
@@ -41,10 +42,11 @@ func _initialize() -> void:
 	press("Continue")
 	for i in 12:
 		main.sim.advance_week()
-	main.show_research = true
-	main.refresh()
+	main._on_menu("games")
 	await shot("7_selling")
-	main.show_research = false
+	main._on_menu("research")
+	await shot("7b_research")
+	main._on_menu("research")
 	main.sim.state.cash = 200000.0
 	main.sim.state.fans = 50000.0
 	for i in 2:
@@ -55,7 +57,7 @@ func _initialize() -> void:
 	main.sim.move_staff(int(main.sim.state.staff[0].id), office)
 	main.refresh()
 	await shot("8_office")
-	press("Build mode")
+	main._on_menu("build")
 	press_prefix("Desk and chair")
 	main._on_floor_hovered(Vector3(0.0, 0, -1.6))
 	await shot("9_build_mode")
@@ -101,11 +103,14 @@ func _initialize() -> void:
 		if e5 != "":
 			printerr("seat: " + e5)
 	main.room_sel = int(rooms[1].id)
+	main.catalog_tab = "rooms"
 	main.refresh()
 	await shot("10_rooms_build_mode")
 	press("Done building")
-	main.refresh()
-	await shot("11_rooms")
+	main._on_menu("team")
+	await shot("11_rooms_team")
+	main._on_menu("money")
+	await shot("12_money")
 	quit(0)
 
 
