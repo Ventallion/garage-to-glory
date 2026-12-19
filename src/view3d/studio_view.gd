@@ -291,6 +291,9 @@ func _build_ground() -> void:
 	# The neighbourhood: trees, hedges, houses, shops, lamps and cars.
 	var town := Town.new()
 	town.span = MAP_X
+	# Homes round the garage, shops between, offices from the office on.
+	town.homes_until = LOTS.garage.x + 7.0
+	town.offices_from = LOTS.office.x - 7.0
 	for k in LOTS:
 		var b: Array = db.rooms[k].bounds if db != null else [-4, -3, 4, 3]
 		var lp: Vector3 = LOTS[k]
