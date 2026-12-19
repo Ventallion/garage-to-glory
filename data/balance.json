@@ -4,7 +4,6 @@
  "start_cash": 15000,
  "living_cost_month": 350,
  "dev_cost_week": 60,
- "garage_capacity": 3,
  "hire_fee": 200,
  "candidates_per_refresh": 3,
  "salary_per_skill_month": 12,
@@ -163,5 +162,8 @@
   ]
  },
  "score_start": 4.5,
- "skill_growth": 2.5
+ "skill_growth": 2.5,
+ "specialist_output": 1.8,
+ "job_match_bonus": 1.15,
+ "research_rp_week": 1.5
 }
