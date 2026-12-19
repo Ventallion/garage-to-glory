@@ -300,9 +300,9 @@ func _build_ground() -> void:
 	_ground = Node3D.new()
 	_ground.name = "Ground"
 	add_child(_ground)
-	var grass := _mat(Color("b7cf9f"), 0.95)
-	var road := _mat(Color("8e939b"), 0.9)
-	var walk := _mat(Color("d9d2c4"), 0.9)
+	var grass := _mat(Color("6c9e4c"), 0.95)
+	var road := _mat(Color("666c76"), 0.9)
+	var walk := _mat(Color("c4c3be"), 0.9)
 	var line := _mat(Color("f2efe6"), 0.6)
 	var width: float = MAP_X.y - MAP_X.x + 120.0
 	var mid: float = (MAP_X.x + MAP_X.y) / 2.0
@@ -322,7 +322,7 @@ func _build_ground() -> void:
 		# A path from the street to the building.
 		_box(Vector3(1.4, 0.1, 6.0 - b[3]), lot_pos + Vector3(0, -0.215, (b[3] + 6.2) / 2.0), walk, _ground, 0.0)
 	for e in EMPTY_LOTS:
-		_box(Vector3(12.0, 0.1, 9.0), e + Vector3(0, -0.23, -0.5), _mat(Color("c8d8b2"), 0.95), _ground, 0.05)
+		_box(Vector3(12.0, 0.1, 9.0), e + Vector3(0, -0.23, -0.5), _mat(Color("9cc47a"), 0.95), _ground, 0.05)
 		var post := _mat(Color("8a6a4c"), 0.7)
 		_box(Vector3(0.1, 1.2, 0.1), e + Vector3(-0.6, 0.4, 3.6), post, _ground, 0.01)
 		_box(Vector3(0.1, 1.2, 0.1), e + Vector3(0.6, 0.4, 3.6), post, _ground, 0.01)
@@ -363,7 +363,7 @@ func _update_lot_signs() -> void:
 			holder.position = LOTS[k]
 			_ground.add_child(holder)
 			var b: Array = db.rooms[k].bounds if db != null else [-4, -3, 4, 3]
-			_box(Vector3(b[2] - b[0], 0.08, b[3] - b[1]), Vector3((b[0] + b[2]) / 2.0, -0.12, (b[1] + b[3]) / 2.0), _mat(Color("c8d8b2"), 0.95), holder, 0.05)
+			_box(Vector3(b[2] - b[0], 0.08, b[3] - b[1]), Vector3((b[0] + b[2]) / 2.0, -0.12, (b[1] + b[3]) / 2.0), _mat(Color("9cc47a"), 0.95), holder, 0.05)
 			var l := Label3D.new()
 			l.text = "OFFICE FOR LEASE"
 			l.font_size = 64
@@ -759,8 +759,9 @@ func _build_environment() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("b4bccb")
 	env.ambient_light_energy = 0.45
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.5 if STYLE == "clean" else 1.45
+	# Filmic keeps colours punchier than AgX, which washed the map out.
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 0.95 if STYLE == "clean" else 1.45
 	# Ambient occlusion only on the Forward+ renderer: on Compatibility (OpenGL)
 	# it showed visible grain in tests.
 	var fplus := RenderingServer.get_current_rendering_method() == "forward_plus"
@@ -788,8 +789,8 @@ func _build_environment() -> void:
 	env.glow_bloom = 0.05
 	env.glow_hdr_threshold = 1.1
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.05 if STYLE == "clean" else 1.08
-	env.adjustment_contrast = 0.97 if STYLE == "clean" else 1.05
+	env.adjustment_saturation = 1.08 if STYLE == "clean" else 1.08
+	env.adjustment_contrast = 1.06 if STYLE == "clean" else 1.05
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -815,10 +816,10 @@ func _build_environment() -> void:
 
 
 func _build_room() -> void:
-	var floor_mat := _tex_mat("concrete_floor_worn_001", 3.0, Color("d8d2c8") if STYLE != "clean" else Color("c9bfb0"))
+	var floor_mat := _tex_mat("concrete_floor_worn_001", 3.0, Color("d8d2c8") if STYLE != "clean" else Color("9d968c"))
 	var wall := _tex_mat("concrete_block_wall", 2.0, Color("e6d8bd"), true)
 	var wall_side := _tex_mat("concrete_block_wall", 2.0, Color("dccbaf"), true)
-	var cap := _tex_mat("painted_plaster_wall", 2.0, Color("4a4f58"))
+	var cap := _mat(Color("3fa7a0"), 0.5)
 	var trim := _mat(Color("6f5a44"), 0.6, 0.0, 0.0, true)
 	var door_mat := _tex_mat("painted_metal_shutter", 1.2, Color("c4503c") if STYLE != "clean" else Color("d9705a"))
 	var steel := _mat(Color("8b939c"), 0.35, 0.8)
@@ -1321,10 +1322,11 @@ func set_selection(rect: Array) -> void:
 ## along the back and pendant lights. Furniture comes from the layout.
 func _build_office_room(floor_no: int = 1) -> void:
 	# 14 x 10 m floor: big enough for two or three rooms.
-	var floor_mat := _tex_mat("wood_table_worn", 1.2, Color("cfa57a"))
+	# Slate carpet: reads clearly against the white desks and pale walls.
+	var floor_mat := _tex_mat("wood_table_worn", 1.2, Color("8794a8"))
 	var wall := _tex_mat("painted_plaster_wall", 2.0, Color("eee6d8"), true)
 	var wall_side := _tex_mat("painted_plaster_wall", 2.0, Color("e2d6c3"), true)
-	var cap := _tex_mat("painted_plaster_wall", 2.0, Color("4a4f58"))
+	var cap := _mat(Color("3fa7a0"), 0.5)
 	var trim := _mat(Color("8a6a4c"), 0.6)
 	_box(Vector3(14.2, 0.24, 10.2), Vector3(0, -0.12, 0), floor_mat, _root, 0.06)
 	_box(Vector3(14.4, 3, 0.2), Vector3(0, 1.5, -5.05), wall, _root, 0.02)
@@ -1399,7 +1401,7 @@ func _build_office_shell() -> void:
 	_shell.visible = false
 	_root.add_child(_shell)
 	var outer := _mat(Color("e9e1d3"), 0.85)
-	var band := _mat(Color("4a4f58"), 0.6)
+	var band := _mat(Color("3fa7a0"), 0.5)
 	var glass := _mat(Color("a9c6dc"), 0.15, 0.2)
 	var frame := _mat(Color("f4f1ea"), 0.5)
 	var h := FLOOR_H
