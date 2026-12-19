@@ -80,6 +80,7 @@ func play(strategy: String, seed_value: int) -> Dictionary:
 		"bankrupt %d" % sim.year() if sim.state.game_over else "reached %d" % sim.year(),
 		Simulation._money(sim.state.cash), made, score_sum / max(made, 1),
 		sim.state.staff.size(), sim.state.researched.size()]
+	summary += ", office %s" % (str(sim.state.get("office_year", "-")))
 	return {
 		"bankrupt": sim.state.game_over, "year": sim.year(), "cash": float(sim.state.cash),
 		"avg_score": score_sum / max(made, 1), "summary": summary,
@@ -107,6 +108,18 @@ func smart_manage(sim: Simulation) -> void:
 				best = c
 		if not best.is_empty() and float(sim.state.cash) > sim.price(float(best.salary)) * 12.0 + 5000.0:
 			sim.hire(int(best.id))
+	# Move to an office once the bank can carry the rent, then fill it.
+	if not sim.has_office() and sim.office_blocker() == "" and float(sim.state.cash) > sim.office_lease_fee() * 4.0:
+		sim.open_office()
+		sim.state.office_year = sim.year()
+		var office := int(sim.state.studios[-1].id)
+		for s in sim.state.staff.duplicate():
+			sim.move_staff(int(s.id), office)
+		sim.set_active_studio(office)
+	if sim.has_office() and sim.capacity() < int(sim.db.rooms.office.max_desks) and float(sim.state.cash) > sim.furniture_price("desk") * 10.0:
+		for spot in [Vector2(-0.4, -1.6), Vector2(-0.4, 0.6), Vector2(1.8, -1.6), Vector2(1.8, 0.6)]:
+			if sim.buy_furniture(-1, "desk", spot.x, spot.y, 0) == "":
+				break
 	# Put each person on what they're best at; the founder covers both.
 	for s in sim.state.staff:
 		if s.founder:

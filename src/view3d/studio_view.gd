@@ -1,15 +1,20 @@
 extends Node3D
-## 3D view of the 1972 garage studio. The furniture and props are CC0 models
-## from Poly Haven and the floor, walls, door, rug and workbench use Poly Haven
-## CC0 textures (see assets/polyhaven/README.md). The people are CC0
-## low-poly placeholders by Quaternius (see assets/quaternius/README.md).
-## The window, the fridge and the posters are still built in code.
+## 3D view of a studio: the 1972 garage or the office. The room shell is built
+## here; the furniture comes from the simulation's layout data, so the player
+## can buy, place, move and turn it in build mode. Desks carry the computer of
+## the current era. Models are CC0 from Poly Haven (assets/polyhaven/README.md)
+## and the people are CC0 low-poly placeholders by Quaternius
+## (assets/quaternius/README.md). Fridge, whiteboard, arcade cabinet,
+## computers, window and posters are built in code.
 ##
 ## Camera: orthographic at the isometric angle. Q/E or right-drag rotates,
-## the mouse wheel zooms. set_staff(count) shows people at desks.
-## set_working(on) is kept for the game screen; the placeholder people have
-## no typing animation yet, so it changes nothing on screen for now.
+## the mouse wheel zooms. Build mode: the view reports floor points under
+## the mouse (floor_hovered, floor_clicked) and draws a placement ghost.
 
+signal floor_hovered(pos: Vector3)
+signal floor_clicked(pos: Vector3, button: int)
+
+const ContentDB = preload("res://src/sim/content_db.gd")
 const MODELS := "res://assets/polyhaven/models/%s/%s_1k.gltf"
 const TEXTURES := "res://assets/polyhaven/textures/%s/%s_%s_1k.jpg"
 ## Each model's size in metres as Poly Haven lists it (width, height, depth).
@@ -20,7 +25,13 @@ const SIZES := {
 
 ## Heights of the boards of the steel shelves, measured from the model.
 const SHELF_LEVELS := [0.12, 0.625, 1.13, 1.64]
-const DESK_SPOTS := [Vector3(-1.55, 0, -0.95), Vector3(-1.55, 0, 1.25), Vector3(1.35, 0, 1.15)]
+## Where the camera looks and how far it starts zoomed out, per room.
+const CAMERA := {"garage": [Vector3(-0.3, 0.6, 0.2), 8.6], "office": [Vector3(0.0, 0.6, 0.0), 10.8]}
+## Screen colour of each computer era.
+const SCREEN_COLORS := {
+	"Terminal on a TV set": Color("4dff8f"), "Home micro": Color("7ad0ff"), "Beige PC": Color("ffb347"),
+	"Tower PC with colour CRT": Color("8fb8ff"), "Flat-screen PC": Color("cfe6ff"), "Dual-monitor workstation": Color("d7ecff"),
+}
 ## Look of the room. "clean": photo textures are replaced by soft, hand-picked
 ## colours with only a hint of surface relief, so the room matches the cute
 ## low-poly people. "photo": the Poly Haven textures as scanned.
@@ -50,6 +61,20 @@ var zoom := 9.5
 var working := true
 var people: Array = []
 var screens: Array = []
+var kind := ""
+var layout: Array = []
+var staff_count := 1
+var computer := "Terminal on a TV set"
+var db: ContentDB
+var _root: Node3D
+var _ghost: Node3D
+var _select_box: MeshInstance3D
+var _last_hover := Vector3.INF
+var _ghost_mode := false
+var _env: Environment
+## "high" uses every lighting effect the renderer has; "medium" turns off
+## bounced light and reflections; "low" is also what the OpenGL renderer gets.
+var quality := "high"
 var t := 0.0
 var _dragging := false
 
@@ -63,17 +88,62 @@ func _ready() -> void:
 	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
 	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
 	_build_environment()
-	_build_room()
-	_build_props()
-	for i in DESK_SPOTS.size():
-		_build_desk(DESK_SPOTS[i], i)
-	set_staff(1)
 	_build_camera()
+	if kind == "":
+		db = ContentDB.new()
+		db.load_dir("res://data")
+		show_studio("garage", db.rooms.garage.start_layout, 1, computer)
 
 
 # ---------------------------------------------------------------- public
 
+## Rebuilds the room and its furniture. `layout` is the sim's list of
+## {item, x, z, rot}; the first `count` desks get a person.
+func show_studio(room_kind: String, room_layout: Array, count: int, computer_name: String) -> void:
+	var same_room := room_kind == kind
+	kind = room_kind
+	layout = room_layout.duplicate(true)
+	staff_count = count
+	computer = computer_name
+	if _root != null:
+		_root.queue_free()
+		remove_child(_root)
+	_root = Node3D.new()
+	_root.name = "Room"
+	add_child(_root)
+	people = []
+	screens = []
+	if kind == "office":
+		_build_office_room()
+	else:
+		_build_room()
+		_build_props()
+	var desk_index := 0
+	for f in layout:
+		var node := _build_item(f.item, desk_index)
+		node.position = Vector3(float(f.x), 0, float(f.z))
+		node.rotation_degrees.y = -90.0 * int(f.rot)
+		_root.add_child(node)
+		if f.item == "desk":
+			desk_index += 1
+	set_staff(count)
+	if not same_room and cam_pivot != null:
+		cam_pivot.position = CAMERA[kind][0]
+		zoom = CAMERA[kind][1]
+		_place_camera()
+
+
+## Same room, new furniture or people: cheaper than switching rooms, but
+## still a rebuild of the room's nodes.
+func refresh_layout(room_layout: Array, count: int, computer_name: String) -> void:
+	if room_layout == layout and computer_name == computer:
+		set_staff(count)
+		return
+	show_studio(kind, room_layout, count, computer_name)
+
+
 func set_staff(count: int) -> void:
+	staff_count = count
 	for i in people.size():
 		people[i].visible = i < count
 		screens[i].visible = i < count
@@ -195,7 +265,9 @@ func _tex_mat(id: String, real_size: float, tint := Color.WHITE, paint := false)
 
 
 ## Places a Poly Haven model so the middle of its base sits on `pos`.
-func _prop(id: String, pos: Vector3, yaw_deg := 0.0, parent: Node3D = self, size_mult := 1.0) -> Node3D:
+func _prop(id: String, pos: Vector3, yaw_deg := 0.0, parent: Node3D = null, size_mult := 1.0) -> Node3D:
+	if parent == null:
+		parent = _root
 	var scene: PackedScene = load(MODELS % [id, id])
 	var model: Node3D = scene.instantiate()
 	var holder := Node3D.new()
@@ -357,7 +429,9 @@ func _axis(v: Vector3, dir: Vector3) -> float:
 	return abs(v.x * dir.x) + abs(v.y * dir.y) + abs(v.z * dir.z)
 
 
-func _box(size: Vector3, pos: Vector3, mat: Material, parent: Node3D = self, radius := 0.03) -> MeshInstance3D:
+func _box(size: Vector3, pos: Vector3, mat: Material, parent: Node3D = null, radius := 0.03) -> MeshInstance3D:
+	if parent == null:
+		parent = _root
 	var mi := MeshInstance3D.new()
 	if radius > 0.0:
 		mi.mesh = _rounded_box_mesh(size, radius)
@@ -371,7 +445,9 @@ func _box(size: Vector3, pos: Vector3, mat: Material, parent: Node3D = self, rad
 	return mi
 
 
-func _cyl(r_top: float, r_bottom: float, height: float, pos: Vector3, mat: Material, parent: Node3D = self, sides := 24) -> MeshInstance3D:
+func _cyl(r_top: float, r_bottom: float, height: float, pos: Vector3, mat: Material, parent: Node3D = null, sides := 24) -> MeshInstance3D:
+	if parent == null:
+		parent = _root
 	var mesh := CylinderMesh.new()
 	mesh.top_radius = r_top
 	mesh.bottom_radius = r_bottom
@@ -386,7 +462,9 @@ func _cyl(r_top: float, r_bottom: float, height: float, pos: Vector3, mat: Mater
 	return mi
 
 
-func _sphere(radius: float, pos: Vector3, mat: Material, parent: Node3D = self) -> MeshInstance3D:
+func _sphere(radius: float, pos: Vector3, mat: Material, parent: Node3D = null) -> MeshInstance3D:
+	if parent == null:
+		parent = _root
 	var mesh := SphereMesh.new()
 	mesh.radius = radius
 	mesh.height = radius * 2.0
@@ -400,7 +478,9 @@ func _sphere(radius: float, pos: Vector3, mat: Material, parent: Node3D = self) 
 	return mi
 
 
-func _capsule(radius: float, height: float, pos: Vector3, mat: Material, parent: Node3D = self) -> MeshInstance3D:
+func _capsule(radius: float, height: float, pos: Vector3, mat: Material, parent: Node3D = null) -> MeshInstance3D:
+	if parent == null:
+		parent = _root
 	var mesh := CapsuleMesh.new()
 	mesh.radius = radius
 	mesh.height = height
@@ -418,6 +498,7 @@ func _capsule(radius: float, height: float, pos: Vector3, mat: Material, parent:
 
 func _build_environment() -> void:
 	var env := Environment.new()
+	_env = env
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("2a3140") if STYLE == "clean" else Color("161b24")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -485,32 +566,32 @@ func _build_room() -> void:
 	var steel := _mat(Color("8b939c"), 0.35, 0.8)
 
 	# Slab, painted parking line and an oil stain.
-	_box(Vector3(8, 0.24, 6), Vector3(0, -0.12, 0), floor_mat, self, 0.06)
-	_box(Vector3(0.08, 0.005, 3.6), Vector3(3.05, 0.003, 0.6), _mat(Color("e3c548"), 0.5), self, 0.0)
+	_box(Vector3(8, 0.24, 6), Vector3(0, -0.12, 0), floor_mat, _root, 0.06)
+	_box(Vector3(0.08, 0.005, 3.6), Vector3(3.05, 0.003, 0.6), _mat(Color("e3c548"), 0.5), _root, 0.0)
 	var stain := _cyl(0.5, 0.5, 0.004, Vector3(2.4, 0.003, -1.6), _mat(Color("3a3734"), 0.15, 0.2))
 	stain.scale = Vector3(1.4, 1, 0.8)
 
 	# Cutaway walls of painted cinder block with a dark cap, like a model kit.
-	_box(Vector3(8.2, 3, 0.2), Vector3(0, 1.5, -3.1), wall, self, 0.02)
-	_box(Vector3(0.2, 3, 6.2), Vector3(-4.1, 1.5, 0), wall_side, self, 0.02)
-	_box(Vector3(8.24, 0.06, 0.24), Vector3(0, 3.02, -3.1), cap, self, 0.02)
-	_box(Vector3(0.24, 0.06, 6.24), Vector3(-4.1, 3.02, 0), cap, self, 0.02)
-	_box(Vector3(8, 0.14, 0.04), Vector3(0, 0.07, -2.98), trim, self, 0.01)
-	_box(Vector3(0.04, 0.14, 6), Vector3(-3.98, 0.07, 0), trim, self, 0.01)
+	_box(Vector3(8.2, 3, 0.2), Vector3(0, 1.5, -3.1), wall, _root, 0.02)
+	_box(Vector3(0.2, 3, 6.2), Vector3(-4.1, 1.5, 0), wall_side, _root, 0.02)
+	_box(Vector3(8.24, 0.06, 0.24), Vector3(0, 3.02, -3.1), cap, _root, 0.02)
+	_box(Vector3(0.24, 0.06, 6.24), Vector3(-4.1, 3.02, 0), cap, _root, 0.02)
+	_box(Vector3(8, 0.14, 0.04), Vector3(0, 0.07, -2.98), trim, _root, 0.01)
+	_box(Vector3(0.04, 0.14, 6), Vector3(-3.98, 0.07, 0), trim, _root, 0.01)
 
 	# Roll-up door in painted steel, on rails.
 	for i in 7:
-		_box(Vector3(3.0, 0.33, 0.07), Vector3(2.2, 0.22 + i * 0.36, -2.97), door_mat, self, 0.03)
+		_box(Vector3(3.0, 0.33, 0.07), Vector3(2.2, 0.22 + i * 0.36, -2.97), door_mat, _root, 0.03)
 	for x in [0.62, 3.78]:
-		_box(Vector3(0.1, 2.75, 0.1), Vector3(x, 1.375, -2.95), steel, self, 0.02)
-	_box(Vector3(0.5, 0.05, 0.05), Vector3(2.2, 0.5, -2.92), steel, self, 0.02)
+		_box(Vector3(0.1, 2.75, 0.1), Vector3(x, 1.375, -2.95), steel, _root, 0.02)
+	_box(Vector3(0.5, 0.05, 0.05), Vector3(2.2, 0.5, -2.92), steel, _root, 0.02)
 
 	# Window with a glowing sky pane and a sunbeam through it.
 	var frame := _mat(Color("5d4630"), 0.6, 0.0, 0.3, true)
-	_box(Vector3(0.12, 1.0, 1.5), Vector3(-3.98, 1.9, 1.6), frame, self, 0.03)
-	_box(Vector3(0.13, 0.82, 1.32), Vector3(-3.975, 1.9, 1.6), _glow(Color("bfe3ff"), 1.2), self, 0.0)
-	_box(Vector3(0.14, 0.05, 1.32), Vector3(-3.97, 1.9, 1.6), frame, self, 0.01)
-	_box(Vector3(0.14, 0.82, 0.05), Vector3(-3.97, 1.9, 1.6), frame, self, 0.01)
+	_box(Vector3(0.12, 1.0, 1.5), Vector3(-3.98, 1.9, 1.6), frame, _root, 0.03)
+	_box(Vector3(0.13, 0.82, 1.32), Vector3(-3.975, 1.9, 1.6), _glow(Color("bfe3ff"), 1.2), _root, 0.0)
+	_box(Vector3(0.14, 0.05, 1.32), Vector3(-3.97, 1.9, 1.6), frame, _root, 0.01)
+	_box(Vector3(0.14, 0.82, 0.05), Vector3(-3.97, 1.9, 1.6), frame, _root, 0.01)
 	var beam := SpotLight3D.new()
 	beam.position = Vector3(-3.6, 2.2, 1.6)
 	beam.rotation_degrees = Vector3(-40, -90, 0)
@@ -519,7 +600,7 @@ func _build_room() -> void:
 	beam.spot_range = 6.0
 	beam.spot_angle = 28.0
 	beam.shadow_enabled = false
-	add_child(beam)
+	_root.add_child(beam)
 
 	# Posters for fictional games of the era, a clock and a dartboard.
 	_poster(Vector3(0.05, 2.05, -2.99), Color("1f3a5f"), Color("f2b134"), "STAR LANCER")
@@ -528,7 +609,7 @@ func _build_room() -> void:
 	_prop("dartboard", Vector3(-2.6, 1.4, -2.99))
 
 	# Industrial lamp hanging over the desks, glowing.
-	_prop("hanging_industrial_lamp", Vector3(0.9, 1.95, -0.3), 0.0, self, 0.78)
+	_prop("hanging_industrial_lamp", Vector3(0.9, 1.95, -0.3), 0.0, _root, 0.78)
 	_sphere(0.05, Vector3(0.9, 2.0, -0.3), _glow(Color("ffe4ae"), 4.0))
 	var lamp := OmniLight3D.new()
 	lamp.position = Vector3(0.9, 1.85, -0.3)
@@ -536,7 +617,7 @@ func _build_room() -> void:
 	lamp.light_energy = 2.2
 	lamp.omni_range = 6.0
 	lamp.omni_attenuation = 1.4
-	add_child(lamp)
+	_root.add_child(lamp)
 
 
 func _poster(pos: Vector3, bg: Color, fg: Color, title: String, side := false) -> void:
@@ -544,7 +625,7 @@ func _poster(pos: Vector3, bg: Color, fg: Color, title: String, side := false) -
 	p.position = pos
 	if side:
 		p.rotation_degrees.y = 90.0
-	add_child(p)
+	_root.add_child(p)
 	_box(Vector3(0.7, 0.95, 0.015), Vector3.ZERO, _mat(bg, 0.7), p, 0.005)
 	_sphere(0.16, Vector3(0, 0.12, 0.01), _mat(fg, 0.5), p).scale = Vector3(1, 1, 0.1)
 	var label := Label3D.new()
@@ -564,11 +645,11 @@ func _build_props() -> void:
 
 	# Workbench along the side wall: worn wood top, pegboard, vice, meter, paint,
 	# a lamp on an arm, a stool and the tool chest beside it.
-	_box(Vector3(0.85, 0.08, 2.3), Vector3(-3.55, 0.9, -1.7), bench_top, self, 0.02)
+	_box(Vector3(0.85, 0.08, 2.3), Vector3(-3.55, 0.9, -1.7), bench_top, _root, 0.02)
 	for z in [-2.75, -0.65]:
-		_box(Vector3(0.75, 0.86, 0.08), Vector3(-3.55, 0.43, z), dark_wood, self, 0.015)
-	_box(Vector3(0.8, 0.04, 2.1), Vector3(-3.55, 0.25, -1.7), dark_wood, self, 0.01)
-	_box(Vector3(0.03, 1.0, 2.1), Vector3(-3.98, 1.78, -1.7), pegboard, self, 0.01)
+		_box(Vector3(0.75, 0.86, 0.08), Vector3(-3.55, 0.43, z), dark_wood, _root, 0.015)
+	_box(Vector3(0.8, 0.04, 2.1), Vector3(-3.55, 0.25, -1.7), dark_wood, _root, 0.01)
+	_box(Vector3(0.03, 1.0, 2.1), Vector3(-3.98, 1.78, -1.7), pegboard, _root, 0.01)
 	_prop("bench_vice_01", Vector3(-3.4, 0.94, -2.35), -90.0)
 	_prop("retro_multimeter", Vector3(-3.6, 0.94, -1.75), 70.0)
 	_prop("spray_paint_bottles", Vector3(-3.75, 0.94, -1.1), 80.0)
@@ -585,62 +666,92 @@ func _build_props() -> void:
 
 	# By the door: tool cart, tool chest, tyres and a ladder.
 	_prop("tool_cart", Vector3(3.35, 0, -1.1), -90.0)
-	_prop("metal_tool_chest", Vector3(3.35, 0.965, -0.95), -90.0, self, 0.85)
+	_prop("metal_tool_chest", Vector3(3.35, 0.965, -0.95), -90.0, _root, 0.85)
 	for i in 3:
 		var tyre := _prop("old_tyre", Vector3(3.4, 0.08 + i * 0.165, 2.4 + i * 0.03), 0.0)
 		tyre.rotation_degrees = Vector3(90, 0, i * 25.0)
 		tyre.position.y = 0.3 + i * 0.165
 	_prop("ladder_sectioned_01", Vector3(-3.82, 0, 2.7), 90.0).rotation_degrees.z = -8.0
 
-	# Reading corner by the window: armchair, plant and a fridge for late nights.
-	_prop("modern_arm_chair_01", Vector3(-3.2, 0, 1.85), 115.0)
-	_prop("potted_plant_01", Vector3(-3.6, 0, 0.75))
-	var steel := _mat(Color("8b939c"), 0.35, 0.8)
-	_box(Vector3(0.72, 1.45, 0.7), Vector3(0.05, 0.725, -2.62), _mat(Color("ece6d6"), 0.3, 0.05), self, 0.08)
-	_box(Vector3(0.04, 0.4, 0.04), Vector3(0.33, 1.05, -2.25), steel, self, 0.015)
 
 	# Rug under the desks.
-	_box(Vector3(4.2, 0.02, 3.6), Vector3(-0.45, 0.012, 0.15), _tex_mat("dirty_carpet", 0.6, Color("c9725f") if STYLE != "clean" else Color("c98b74")), self, 0.01)
+	_box(Vector3(4.2, 0.02, 3.6), Vector3(-0.45, 0.012, 0.15), _tex_mat("dirty_carpet", 0.6, Color("c9725f") if STYLE != "clean" else Color("c98b74")), _root, 0.01)
 
 
-func _build_desk(pos: Vector3, index: int) -> void:
+## Builds one piece of furniture, centred on its footprint, facing rotation 0.
+func _build_item(item: String, desk_index: int) -> Node3D:
+	var holder := Node3D.new()
+	holder.name = item
+	match item:
+		"desk":
+			_build_desk(holder, desk_index)
+		"plant":
+			_prop("potted_plant_01", Vector3.ZERO, 0.0, holder)
+		"armchair":
+			_prop("modern_arm_chair_01", Vector3.ZERO, 115.0, holder)
+		"shelves":
+			_prop("steel_frame_shelves_01", Vector3.ZERO, 0.0, holder)
+			_prop("cardboard_box_01", Vector3(-0.25, SHELF_LEVELS[1], 0), 6.0, holder)
+			_prop("cardboard_box_01", Vector3(0.2, SHELF_LEVELS[2], 0), -9.0, holder)
+		"fridge":
+			var steel := _mat(Color("8b939c"), 0.35, 0.8)
+			_box(Vector3(0.72, 1.45, 0.7), Vector3(0, 0.725, 0), _mat(Color("ece6d6"), 0.3, 0.05), holder, 0.08)
+			_box(Vector3(0.04, 0.4, 0.04), Vector3(0.28, 1.05, 0.37), steel, holder, 0.015)
+		"whiteboard":
+			_build_whiteboard(holder)
+		"arcade":
+			_build_arcade(holder)
+	return holder
+
+
+func _build_whiteboard(holder: Node3D) -> void:
+	var steel := _mat(Color("9aa3ad"), 0.35, 0.7)
+	for x in [-0.7, 0.7]:
+		_box(Vector3(0.05, 1.7, 0.05), Vector3(x, 0.85, 0), steel, holder, 0.015)
+		_box(Vector3(0.05, 0.04, 0.38), Vector3(x, 0.03, 0), steel, holder, 0.015)
+	_box(Vector3(1.5, 0.95, 0.04), Vector3(0, 1.3, 0), _mat(Color("f6f7f4"), 0.25), holder, 0.02)
+	_box(Vector3(1.54, 0.03, 0.08), Vector3(0, 0.82, 0.02), steel, holder, 0.01)
+	# A few marker scribbles: boxes and arrows of a game plan.
+	var ink := [Color("2f6fd6"), Color("d64a3a"), Color("2f9b5a")]
+	for i in 5:
+		var l := _box(Vector3(0.22 + (i % 2) * 0.12, 0.018, 0.005), Vector3(-0.5 + i * 0.24, 1.45 - (i % 3) * 0.16, 0.025), _mat(ink[i % 3], 0.5), holder, 0.0)
+		l.rotation_degrees.z = (i * 17) % 30 - 15
+
+
+func _build_arcade(holder: Node3D) -> void:
+	var body := _mat(Color("3c3f8f"), 0.5)
+	var side := _mat(Color("2b2d6b"), 0.5)
+	_box(Vector3(0.66, 1.75, 0.7), Vector3(0, 0.875, 0), body, holder, 0.03)
+	for x in [-0.345, 0.345]:
+		_box(Vector3(0.03, 1.8, 0.72), Vector3(x, 0.9, 0), side, holder, 0.01)
+	var screen := _box(Vector3(0.5, 0.42, 0.03), Vector3(0, 1.32, 0.33), _glow(Color("ff6fd8"), 1.4), holder, 0.0)
+	screen.rotation_degrees.x = -12.0
+	_box(Vector3(0.62, 0.08, 0.24), Vector3(0, 0.98, 0.42), _mat(Color("1c1c24"), 0.4), holder, 0.02)
+	_sphere(0.03, Vector3(-0.12, 1.05, 0.44), _mat(Color("e23b3b"), 0.3), holder)
+	_box(Vector3(0.62, 0.12, 0.05), Vector3(0, 1.66, 0.34), _glow(Color("ffd34d"), 1.2), holder, 0.0)
+
+
+func _build_desk(holder: Node3D, index: int) -> void:
 	var desk := Node3D.new()
-	desk.position = pos
 	# Turned so the person sits side-on to the camera and you see them work.
+	# The group is shifted so the holder sits in the middle of desk and chair.
+	desk.position = Vector3(0.35, 0, 0)
 	desk.rotation_degrees.y = -90.0
-	add_child(desk)
-	var beige := _mat(Color("ddd2b6"), 0.5, 0.0, 0.05)
-
-	# Steel office desk with a TV set wired up as the terminal and a keyboard.
-	_prop("metal_office_desk", Vector3.ZERO, 0.0, desk)
+	holder.add_child(desk)
 	var top := 0.7875
-	_prop("Television_01", Vector3(-0.15, top, -0.18), 0.0, desk, 0.8)
-	# The screen faces the person, away from the camera, so its glow is shown
-	# as green light spilling onto their face and the desk.
-	var screen := Node3D.new()
-	screen.position = Vector3(-0.24, top + 0.19, 0.03)
-	desk.add_child(screen)
-	_box(Vector3(0.26, 0.2, 0.01), Vector3.ZERO, _glow(Color("4dff8f"), 1.6), screen, 0.0)
-	var spill := OmniLight3D.new()
-	spill.position = Vector3(0, 0, 0.12)
-	spill.light_color = Color("4dff8f")
-	spill.light_energy = 0.6
-	spill.omni_range = 1.1
-	screen.add_child(spill)
-	screens.append(screen)
-	var kb := _box(Vector3(0.52, 0.045, 0.19), Vector3(-0.15, top + 0.025, 0.25), beige, desk, 0.02)
-	kb.rotation_degrees.x = 4.0
-	for row in 3:
-		_box(Vector3(0.46, 0.012, 0.035), Vector3(-0.15, top + 0.05, 0.2 + row * 0.045), _mat(Color("6b665c"), 0.6), desk, 0.005)
+	_prop("metal_office_desk", Vector3.ZERO, 0.0, desk)
+	_build_computer(desk, top)
 	_cyl(0.045, 0.04, 0.1, Vector3(0.45, top + 0.05, 0.15), _mat(Color("c0392b"), 0.3), desk)
-	if index == 0:
+	if index % 3 == 0:
 		_prop("stationery_supplies", Vector3(0.7, top, -0.15), 10.0, desk)
-	elif index == 1:
+	elif index % 3 == 1:
 		_prop("office_notepads", Vector3(0.55, top, 0.05), 0.0, desk, 0.45)
 
 	# Plastic school chair.
 	_prop("SchoolChair_01", Vector3(-0.15, 0, 0.78), 180.0, desk)
 
+	if _ghost_mode:
+		return
 	# A low-poly person (Quaternius, CC0) sitting at the desk, playing the
 	# pack's own sitting animation. These are placeholders until the final
 	# character art and creator exist.
@@ -659,6 +770,66 @@ func _build_desk(pos: Vector3, index: int) -> void:
 			anim.play(n)
 			anim.seek(index * 0.7, true)
 	people.append(person)
+
+
+## The computer of the current era, on the desk group's top. Desks upgrade
+## by themselves when a new kind of computer comes out.
+func _build_computer(desk: Node3D, top: float) -> void:
+	var beige := _mat(Color("ddd2b6"), 0.5, 0.0, 0.05)
+	var dark := _mat(Color("2c2f36"), 0.4)
+	var glow_color: Color = SCREEN_COLORS.get(computer, Color("4dff8f"))
+	var screen_pos := Vector3(-0.24, top + 0.19, 0.03)
+	var screen_size := Vector2(0.26, 0.2)
+	match computer:
+		"Terminal on a TV set":
+			_prop("Television_01", Vector3(-0.15, top, -0.18), 0.0, desk, 0.8)
+		"Home micro":
+			# Keyboard-computer wedge with a small monitor behind it.
+			_box(Vector3(0.36, 0.28, 0.3), Vector3(-0.15, top + 0.14, -0.2), beige, desk, 0.04)
+			screen_pos = Vector3(-0.15, top + 0.15, -0.045)
+			screen_size = Vector2(0.27, 0.19)
+		"Beige PC":
+			_box(Vector3(0.5, 0.15, 0.4), Vector3(-0.15, top + 0.075, -0.17), beige, desk, 0.02)
+			_box(Vector3(0.38, 0.32, 0.34), Vector3(-0.15, top + 0.31, -0.17), beige, desk, 0.05)
+			screen_pos = Vector3(-0.15, top + 0.31, 0.005)
+			screen_size = Vector2(0.28, 0.22)
+		"Tower PC with colour CRT":
+			_box(Vector3(0.2, 0.45, 0.45), Vector3(0.55, top + 0.225, -0.15), beige, desk, 0.02)
+			_box(Vector3(0.44, 0.38, 0.4), Vector3(-0.15, top + 0.22, -0.18), beige, desk, 0.06)
+			screen_pos = Vector3(-0.15, top + 0.23, 0.025)
+			screen_size = Vector2(0.34, 0.26)
+		"Flat-screen PC":
+			_box(Vector3(0.18, 0.4, 0.42), Vector3(0.6, top + 0.2, -0.15), dark, desk, 0.02)
+			_box(Vector3(0.05, 0.2, 0.05), Vector3(-0.15, top + 0.1, -0.22), dark, desk, 0.01)
+			_box(Vector3(0.5, 0.32, 0.03), Vector3(-0.15, top + 0.33, -0.2), dark, desk, 0.01)
+			screen_pos = Vector3(-0.15, top + 0.33, -0.183)
+			screen_size = Vector2(0.46, 0.28)
+		_:
+			for dx in [-0.42, 0.12]:
+				_box(Vector3(0.05, 0.2, 0.05), Vector3(dx, top + 0.1, -0.22), dark, desk, 0.01)
+				_box(Vector3(0.52, 0.33, 0.03), Vector3(dx, top + 0.34, -0.2), dark, desk, 0.01)
+			_box(Vector3(0.18, 0.42, 0.42), Vector3(0.75, top + 0.21, -0.12), dark, desk, 0.02)
+			screen_pos = Vector3(-0.15, top + 0.34, -0.183)
+			screen_size = Vector2(1.0, 0.29)
+	# The screen faces the person, away from the camera, so its glow is shown
+	# as light spilling onto their face and the desk.
+	var screen := Node3D.new()
+	screen.position = screen_pos
+	desk.add_child(screen)
+	_box(Vector3(screen_size.x, screen_size.y, 0.01), Vector3.ZERO, _glow(glow_color, 1.6), screen, 0.0)
+	var spill := OmniLight3D.new()
+	spill.position = Vector3(0, 0, 0.12)
+	spill.light_color = glow_color
+	spill.light_energy = 0.6
+	spill.omni_range = 1.1
+	screen.add_child(spill)
+	if _ghost_mode:
+		spill.queue_free()
+	else:
+		screens.append(screen)
+	var kb_color := beige if computer in ["Terminal on a TV set", "Home micro", "Beige PC", "Tower PC with colour CRT"] else _mat(Color("3a3e46"), 0.45)
+	var kb := _box(Vector3(0.48, 0.035, 0.17), Vector3(-0.15, top + 0.02, 0.25), kb_color, desk, 0.015)
+	kb.rotation_degrees.x = 3.0
 
 
 ## The pack's legs are driven by inverse kinematics in Blender: its animations
@@ -685,7 +856,7 @@ func _add_leg_ik(sk: Skeleton3D) -> void:
 
 func _build_camera() -> void:
 	cam_pivot = Node3D.new()
-	cam_pivot.position = Vector3(-0.3, 0.6, 0.2)
+	cam_pivot.position = CAMERA.get(kind, CAMERA.garage)[0]
 	add_child(cam_pivot)
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -729,5 +900,148 @@ func _unhandled_input(event: InputEvent) -> void:
 			_place_camera()
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
 			_dragging = event.pressed
-	elif event is InputEventMouseMotion and _dragging:
-		set_yaw(target_yaw - event.relative.x * 0.3, true)
+		elif event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			var p := floor_point(event.position)
+			if p != Vector3.INF:
+				floor_clicked.emit(p, MOUSE_BUTTON_LEFT)
+	elif event is InputEventMouseMotion:
+		if _dragging:
+			set_yaw(target_yaw - event.relative.x * 0.3, true)
+		else:
+			var p := floor_point(event.position)
+			if p != Vector3.INF:
+				floor_hovered.emit(p)
+
+
+# ---------------------------------------------------------------- graphics
+
+func set_quality(level: String) -> void:
+	quality = level
+	if _env == null:
+		return
+	var fplus := RenderingServer.get_current_rendering_method() == "forward_plus"
+	var high := fplus and level == "high"
+	_env.ssil_enabled = high
+	_env.sdfgi_enabled = high
+	_env.ssr_enabled = high
+	_env.ssao_enabled = fplus and level != "low"
+	_env.glow_enabled = level != "low"
+
+
+# ---------------------------------------------------------------- build mode
+
+## The point on the floor under a screen position, or Vector3.INF.
+func floor_point(screen_pos: Vector2) -> Vector3:
+	if camera == null:
+		return Vector3.INF
+	var origin := camera.project_ray_origin(screen_pos)
+	var dir := camera.project_ray_normal(screen_pos)
+	if abs(dir.y) < 0.0001:
+		return Vector3.INF
+	var t_hit := -origin.y / dir.y
+	if t_hit < 0.0:
+		return Vector3.INF
+	return origin + dir * t_hit
+
+
+func _see_through(node: Node, color: Color) -> void:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.no_depth_test = false
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			mi.set_surface_override_material(i, null)
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Shows a see-through preview of an item where it would go: green if it
+## fits, red if not. Pass "" to hide it.
+func set_ghost(item: String, pos: Vector3, rot: int, ok: bool, size := Vector2.ZERO) -> void:
+	if _ghost != null:
+		_ghost.queue_free()
+		_ghost = null
+	if item == "" or _root == null:
+		return
+	_ghost_mode = true
+	_ghost = _build_item(item, 0)
+	_ghost_mode = false
+	var color := Color(0.35, 0.9, 0.5, 0.45) if ok else Color(1.0, 0.35, 0.3, 0.45)
+	if size != Vector2.ZERO:
+		_box(Vector3(size.x, 0.02, size.y), Vector3(0, 0.01, 0), _mat(Color.WHITE), _ghost, 0.0)
+	_see_through(_ghost, color)
+	_ghost.position = Vector3(pos.x, 0.0, pos.z)
+	_ghost.rotation_degrees.y = -90.0 * rot
+	_root.add_child(_ghost)
+
+
+## Outlines a footprint [min_x, min_z, max_x, max_z] on the floor; empty hides it.
+func set_selection(rect: Array) -> void:
+	if _select_box != null:
+		_select_box.queue_free()
+		_select_box = null
+	if rect.is_empty() or _root == null:
+		return
+	var size := Vector3(float(rect[2]) - float(rect[0]), 0.03, float(rect[3]) - float(rect[1]))
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(1.0, 0.85, 0.3, 0.5)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_select_box = _box(size, Vector3((float(rect[0]) + float(rect[2])) / 2.0, 0.02, (float(rect[1]) + float(rect[3])) / 2.0), m, _root, 0.0)
+
+
+# ---------------------------------------------------------------- office
+
+## A bright rented office: plaster walls, a warm wooden floor, tall windows
+## along the back and pendant lights. Furniture comes from the layout.
+func _build_office_room() -> void:
+	var floor_mat := _tex_mat("wood_table_worn", 1.2, Color("cfa57a"))
+	var wall := _tex_mat("painted_plaster_wall", 2.0, Color("eee6d8"), true)
+	var wall_side := _tex_mat("painted_plaster_wall", 2.0, Color("e2d6c3"), true)
+	var cap := _tex_mat("painted_plaster_wall", 2.0, Color("4a4f58"))
+	var trim := _mat(Color("8a6a4c"), 0.6)
+	_box(Vector3(10.2, 0.24, 8.2), Vector3(0, -0.12, 0), floor_mat, _root, 0.06)
+	_box(Vector3(10.4, 3, 0.2), Vector3(0, 1.5, -4.2), wall, _root, 0.02)
+	_box(Vector3(0.2, 3, 8.4), Vector3(-5.2, 1.5, 0), wall_side, _root, 0.02)
+	_box(Vector3(10.44, 0.06, 0.24), Vector3(0, 3.02, -4.2), cap, _root, 0.02)
+	_box(Vector3(0.24, 0.06, 8.44), Vector3(-5.2, 3.02, 0), cap, _root, 0.02)
+	_box(Vector3(10.2, 0.14, 0.04), Vector3(0, 0.07, -4.08), trim, _root, 0.01)
+	_box(Vector3(0.04, 0.14, 8.2), Vector3(-5.08, 0.07, 0), trim, _root, 0.01)
+
+	# Three tall windows in the back wall.
+	var frame := _mat(Color("f4f1ea"), 0.5)
+	for x in [-2.9, 0.4, 3.4]:
+		_box(Vector3(1.8, 1.7, 0.12), Vector3(x, 1.65, -4.08), frame, _root, 0.03)
+		_box(Vector3(1.6, 1.5, 0.13), Vector3(x, 1.65, -4.075), _glow(Color("cfe9ff"), 1.1), _root, 0.0)
+		_box(Vector3(0.05, 1.5, 0.14), Vector3(x, 1.65, -4.07), frame, _root, 0.01)
+		_box(Vector3(1.6, 0.05, 0.14), Vector3(x, 1.65, -4.07), frame, _root, 0.01)
+		var beam := SpotLight3D.new()
+		beam.position = Vector3(x, 2.3, -3.6)
+		beam.rotation_degrees = Vector3(-55, 0, 0)
+		beam.light_color = Color("ffe8c4")
+		beam.light_energy = 0.8
+		beam.spot_range = 5.0
+		beam.spot_angle = 30.0
+		_root.add_child(beam)
+
+	# Door on the side wall, the studio's name on a sign, a clock and posters.
+	_box(Vector3(0.1, 2.15, 1.0), Vector3(-5.08, 1.075, 2.6), _mat(Color("7fa7c9"), 0.5), _root, 0.03)
+	_sphere(0.04, Vector3(-5.0, 1.05, 2.25), _mat(Color("c9b26b"), 0.3, 0.8))
+	_poster(Vector3(-5.09, 1.9, 0.6), Color("1f3a5f"), Color("f2b134"), "STAR LANCER", true)
+	_poster(Vector3(-5.09, 1.9, -1.6), Color("3f2a5f"), Color("ff8fb1"), "NEON TIDE", true)
+	_prop("wall_clock", Vector3(2.0, 2.65, -4.09))
+
+	# Soft ceiling light over the work area (the ceiling itself is cut away).
+	for x in [-2.0, 2.0]:
+		var lamp := OmniLight3D.new()
+		lamp.position = Vector3(x, 2.8, 0.3)
+		lamp.light_color = Color("ffe0b0")
+		lamp.light_energy = 0.9
+		lamp.omni_range = 6.0
+		lamp.omni_attenuation = 1.4
+		lamp.shadow_enabled = false
+		_root.add_child(lamp)

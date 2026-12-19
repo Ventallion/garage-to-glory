@@ -1,6 +1,7 @@
 extends SceneTree
 ## Clicks through the placeholder UI headless: start, plan, three phases,
-## release, reviews, save. Fails on any script error.
+## release, reviews, jobs, office, build mode, save. Fails on any script error
+## or failed check.
 ## Run: godot --headless --path . --script res://tests/ui_smoke.gd
 
 var main: Control
@@ -17,26 +18,92 @@ func _initialize() -> void:
 		await process_frame
 		press("Start phase %d" % (phase + 1))
 		var guard := 0
-		while main.sim.state.awaiting == "" and guard < 50:
+		while main.sim.awaiting() == "" and guard < 50:
 			main.sim.advance_week()
 			main.refresh()
 			guard += 1
 	await process_frame
-	assert(main.sim.state.awaiting == "release")
+	expect(main.sim.awaiting() == "release", "game finished")
 	press("Release it")
 	await process_frame
-	assert(main.center_key == "review")
+	expect(main.center_key == "review", "reviews shown")
 	press("Continue")
 	await process_frame
-	assert(main.center_key == "plan")
+	expect(main.center_key.begins_with("plan"), "back to planning")
 	press("Hire someone")
 	await process_frame
 	press("Open research (%d points)" % int(main.sim.state.rp))
 	await process_frame
+	# Jobs: the founder's job menu sets the job in the sim.
+	var job := find_option(main)
+	expect(job != null, "job menu shown")
+	job.item_selected.emit(1)
+	await process_frame
+	expect(main.sim.state.staff[0].job == "design", "job set from the menu")
+	# Office: lease it, then the founder moves there.
+	main.sim.state.cash = 1000000.0
+	main.sim.state.fans = 100000.0
+	main.refresh()
+	press_prefix("Lease an office")
+	await process_frame
+	expect(main.sim.has_office(), "office leased")
+	expect(main.view.kind == "office", "3D view shows the office")
+	press_prefix("Garage")
+	await process_frame
+	expect(main.view.kind == "garage", "back to the garage view")
+	press("To office")
+	await process_frame
+	expect(main.sim.staff_in(int(main.sim.state.studios[1].id)).size() == 1, "founder moved to the office")
+	press_prefix("Office")
+	await process_frame
+	# Build mode: buy a desk and place it on free floor.
+	press("Build mode")
+	await process_frame
+	var desks: int = main.sim.capacity()
+	press_prefix("Desk and chair")
+	main._on_floor_hovered(Vector3(2.0, 0, 2.0))
+	main._on_floor_clicked(Vector3(2.0, 0, 2.0), MOUSE_BUTTON_LEFT)
+	await process_frame
+	expect(main.sim.capacity() == desks + 1, "desk bought and placed")
+	# Pick it up and move it.
+	main._on_floor_clicked(Vector3(2.0, 0, 2.0), MOUSE_BUTTON_LEFT)
+	main._on_floor_clicked(Vector3(2.0, 0, -1.0), MOUSE_BUTTON_LEFT)
+	await process_frame
+	var moved: Dictionary = main.sim.studio().layout[-1]
+	expect(is_equal_approx(float(moved.z), -1.0), "desk moved")
+	press("Done building")
+	await process_frame
+	main.set_quality("medium")
+	main.set_quality("high")
 	press("Save")
 	await process_frame
 	print("UI smoke test passed: %s released, score %.1f" % [main.sim.state.games[0].title, main.sim.state.games[0].score])
 	quit(0)
+
+
+func expect(cond: bool, what: String) -> void:
+	if not cond:
+		printerr("UI smoke check failed: " + what)
+		quit(1)
+
+
+func press_prefix(text: String) -> void:
+	var b := find_button(main, text, true)
+	if b == null:
+		printerr("Button not found: " + text)
+		quit(1)
+		return
+	b.pressed.emit()
+
+
+func find_option(node: Node) -> OptionButton:
+	for c in node.get_children():
+		if c is OptionButton and c.get_item_text(0) == "Design & Tech":
+			return c
+		var found := find_option(c)
+		if found != null:
+			return found
+	return null
 
 
 func press(text: String) -> void:
@@ -48,11 +115,11 @@ func press(text: String) -> void:
 	b.pressed.emit()
 
 
-func find_button(node: Node, text: String) -> Button:
+func find_button(node: Node, text: String, prefix := false) -> Button:
 	for c in node.get_children():
-		if c is Button and c.text == text and not c.is_queued_for_deletion():
+		if c is Button and not c.is_queued_for_deletion() and (c.text == text or (prefix and c.text.begins_with(text))):
 			return c
-		var found := find_button(c, text)
+		var found := find_button(c, text, prefix)
 		if found != null:
 			return found
 	return null

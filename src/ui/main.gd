@@ -1,9 +1,18 @@
 extends Control
-## Placeholder UI for slice 0.1: plain Godot controls, built in code.
+## Placeholder UI: plain Godot controls, built in code, around the 3D studio.
 ## All rules live in Simulation; this script only shows state and sends choices.
 
 const Simulation = preload("res://src/sim/simulation.gd")
+const StudioView = preload("res://src/view3d/studio_view.gd")
 const SAVE_PATH := "user://save1.json"
+const SETTINGS_PATH := "user://settings.cfg"
+## Godot reads this file at start-up (application/config/project_settings_override),
+## which is how the Low setting switches to the OpenGL renderer.
+const OVERRIDE_PATH := "user://graphics_override.cfg"
+const QUALITY := ["low", "medium", "high"]
+const QUALITY_NAMES := ["Graphics: Low", "Graphics: Medium", "Graphics: High"]
+## Furniture placement snaps to this grid, in metres.
+const SNAP := 0.25
 ## Seconds per game week at each speed. Speed 0 is paused.
 const SPEEDS := [0.0, 1.0, 0.45, 0.15]
 const MATCH_WORDS := {1: "Poor match", 2: "Fine match", 3: "Great match"}
@@ -24,11 +33,28 @@ var last_review: Dictionary = {}
 var show_hiring := false
 var show_research := false
 
+var view: StudioView
+var view_box: SubViewportContainer
+var studio_bar: HBoxContainer
+var build_bar: HFlowContainer
+var build_on := false
+var build_item := ""
+var build_index := -1
+var build_rot := 0
+var build_hover := Vector3.INF
+var build_msg: Label
+var quality := "high"
+
 
 func _ready() -> void:
 	var t := Theme.new()
 	t.default_font_size = 15
 	theme = t
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) == OK:
+		quality = str(cfg.get_value("graphics", "quality", "high"))
+	if RenderingServer.get_current_rendering_method() != "forward_plus" and quality != "low":
+		quality = "low"
 	show_start_screen()
 
 
@@ -55,7 +81,7 @@ func show_start_screen(message := "") -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	var sub := Label.new()
-	sub.text = "From a garage in 1972 to a media empire.\nSlice 0.1: placeholder screens."
+	sub.text = "From a garage in 1972 to a media empire.\nSlice 0.2: placeholder screens around the 3D studio."
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
 	var name_edit := LineEdit.new()
@@ -128,6 +154,12 @@ func show_game_screen() -> void:
 		b.pressed.connect(set_speed.bind(i))
 		speed_buttons.append(b)
 		bar.add_child(b)
+	var gfx := OptionButton.new()
+	for i in QUALITY_NAMES.size():
+		gfx.add_item(QUALITY_NAMES[i], i)
+	gfx.selected = QUALITY.find(quality)
+	gfx.item_selected.connect(func(i): set_quality(QUALITY[i]))
+	bar.add_child(gfx)
 	var save_btn := Button.new()
 	save_btn.text = "Save"
 	save_btn.pressed.connect(func():
@@ -139,13 +171,42 @@ func show_game_screen() -> void:
 	menu_btn.pressed.connect(func(): show_start_screen())
 	bar.add_child(menu_btn)
 
-	# Three columns
+	# Three columns; the middle one holds the 3D studio above the game panel.
 	var cols := HBoxContainer.new()
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	cols.add_theme_constant_override("separation", 10)
 	root.add_child(cols)
-	left_box = _panel(cols, "Studio", 0.8)
-	center_box = _panel(cols, "", 1.4)
+	left_box = _panel(cols, "Team", 0.8)
+	var middle := VBoxContainer.new()
+	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	middle.size_flags_stretch_ratio = 1.8
+	middle.add_theme_constant_override("separation", 6)
+	cols.add_child(middle)
+	studio_bar = HBoxContainer.new()
+	studio_bar.add_theme_constant_override("separation", 8)
+	middle.add_child(studio_bar)
+	build_bar = HFlowContainer.new()
+	build_bar.add_theme_constant_override("h_separation", 6)
+	middle.add_child(build_bar)
+	view_box = SubViewportContainer.new()
+	view_box.stretch = true
+	view_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	view_box.size_flags_stretch_ratio = 1.4
+	middle.add_child(view_box)
+	var vp := SubViewport.new()
+	vp.msaa_3d = Viewport.MSAA_2X
+	vp.handle_input_locally = true
+	view_box.add_child(vp)
+	view = StudioView.new()
+	view.db = sim.db
+	var st := sim.studio()
+	view.kind = st.kind
+	vp.add_child(view)
+	view.show_studio(st.kind, st.layout, sim.staff_in().size(), sim.state.computer)
+	view.set_quality(quality)
+	view.floor_hovered.connect(_on_floor_hovered)
+	view.floor_clicked.connect(_on_floor_clicked)
+	center_box = _panel(middle, "", 1.0)
 	var right := _panel(cols, "Released games", 1.0)
 	games_box = VBoxContainer.new()
 	right.add_child(games_box)
@@ -160,6 +221,7 @@ func show_game_screen() -> void:
 	log_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_child(log_label)
 
+	build_on = false
 	set_speed(0)
 	refresh()
 
@@ -167,6 +229,7 @@ func show_game_screen() -> void:
 func _panel(parent: Control, title: String, ratio: float) -> VBoxContainer:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.size_flags_stretch_ratio = ratio
 	parent.add_child(panel)
 	var scroll := ScrollContainer.new()
@@ -192,7 +255,7 @@ func _panel(parent: Control, title: String, ratio: float) -> VBoxContainer:
 func set_speed(i: int) -> void:
 	if sim == null:
 		return
-	if i > 0 and (sim.state.awaiting != "" or sim.state.game_over or not last_review.is_empty()):
+	if i > 0 and (sim.any_awaiting() or sim.state.game_over or not last_review.is_empty()):
 		i = 0
 	speed = i
 	timer = 0.0
@@ -208,8 +271,14 @@ func _process(delta: float) -> void:
 		return
 	timer = 0.0
 	sim.advance_week()
-	if sim.state.awaiting != "" or sim.state.game_over:
+	if sim.any_awaiting() or sim.state.game_over:
 		set_speed(0)
+		# Show the studio that needs a decision.
+		if sim.awaiting() == "":
+			for st in sim.state.studios:
+				if st.awaiting != "":
+					sim.set_active_studio(int(st.id))
+					break
 	refresh()
 
 
@@ -225,6 +294,9 @@ func refresh() -> void:
 	top.cash.modulate = Color("ff9a8a") if float(s.cash) < 0.0 else Color.WHITE
 	top.fans.text = "Fans %s" % sim.money(s.fans)
 	top.rp.text = "Research %d" % int(s.rp)
+	_refresh_studio_bar()
+	_refresh_build_bar()
+	_refresh_view()
 	_refresh_left()
 	_refresh_right()
 	_refresh_center()
@@ -233,26 +305,45 @@ func refresh() -> void:
 func _refresh_left() -> void:
 	_clear(left_box, 1)
 	var s := sim.state
-	_label(left_box, "Garage: %d of %d people" % [s.staff.size(), sim.garage_capacity()], true)
-	for p in s.staff:
-		var row := HBoxContainer.new()
-		left_box.add_child(row)
+	var st := sim.studio()
+	_label(left_box, "%s: %d of %d desks used" % [st.name, sim.staff_in().size(), sim.capacity()], true)
+	for p in sim.staff_in():
+		var name_row := HBoxContainer.new()
+		left_box.add_child(name_row)
 		var l := Label.new()
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var pay := "" if p.founder else ", $%s/mo" % sim.money(sim.price(p.salary))
 		l.text = "%s  D %d  T %d%s" % [p.name, int(p.design), int(p.tech), pay]
-		row.add_child(l)
+		name_row.add_child(l)
+		var job_row := HBoxContainer.new()
+		left_box.add_child(job_row)
+		var job := OptionButton.new()
+		job.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for j in Simulation.JOBS.size():
+			job.add_item(Simulation.JOB_NAMES[Simulation.JOBS[j]], j)
+		job.selected = Simulation.JOBS.find(str(p.job))
+		job.tooltip_text = "Design & Tech splits time. A specialist puts all their time into one kind of work, with a bonus when it's their best skill. Polish fixes bugs as you go. Research earns research points every week."
+		job.item_selected.connect(func(j): _flash(sim.set_job(int(p.id), Simulation.JOBS[j])); refresh())
+		job_row.add_child(job)
+		for other in s.studios:
+			if int(other.id) == int(st.id):
+				continue
+			var mv := Button.new()
+			mv.text = "To %s" % other.name.to_lower()
+			mv.disabled = sim.free_seats(int(other.id)) <= 0
+			mv.pressed.connect(func(): _flash(sim.move_staff(int(p.id), int(other.id))); refresh())
+			job_row.add_child(mv)
 		if not p.founder:
 			var f := Button.new()
 			f.text = "Let go"
 			f.pressed.connect(func(): _flash(sim.fire(int(p.id))); refresh())
-			row.add_child(f)
+			job_row.add_child(f)
 	var hb := Button.new()
 	hb.text = "Hide candidates" if show_hiring else "Hire someone"
 	hb.pressed.connect(func(): show_hiring = not show_hiring; refresh())
 	left_box.add_child(hb)
 	if show_hiring:
-		_label(left_box, "New candidates each month. Hiring fee $%s." % sim.money(sim.hire_fee()))
+		_label(left_box, "New candidates each month. Hiring fee $%s. They join the %s." % [sim.money(sim.hire_fee()), st.name.to_lower()])
 		for c in s.candidates:
 			var row := HBoxContainer.new()
 			left_box.add_child(row)
@@ -262,7 +353,7 @@ func _refresh_left() -> void:
 			row.add_child(l)
 			var h := Button.new()
 			h.text = "Hire"
-			h.disabled = s.staff.size() >= sim.garage_capacity()
+			h.disabled = sim.free_seats() <= 0
 			h.pressed.connect(func():
 				var err := sim.hire(int(c.id))
 				_flash(err if err != "" else "Hired %s." % c.name)
@@ -311,6 +402,203 @@ func _refresh_right() -> void:
 	log_label.text = "\n".join(lines)
 
 
+# ---------------------------------------------------------------- studios and 3D view
+
+func _refresh_studio_bar() -> void:
+	_clear(studio_bar)
+	for st in sim.state.studios:
+		var b := Button.new()
+		var p: Dictionary = st.project
+		var doing: String = "idle" if p.is_empty() else ("needs you" if st.awaiting != "" else p.title)
+		b.text = "%s (%d/%d) - %s" % [st.name, sim.staff_in(int(st.id)).size(), sim.capacity(int(st.id)), doing]
+		b.toggle_mode = true
+		b.button_pressed = int(st.id) == int(sim.state.active_studio)
+		b.pressed.connect(func():
+			sim.set_active_studio(int(st.id))
+			_cancel_build()
+			refresh())
+		studio_bar.add_child(b)
+	if not sim.has_office():
+		var o := Button.new()
+		o.text = "Lease an office ($%s)" % sim.money(sim.office_lease_fee())
+		var why := sim.office_blocker()
+		o.disabled = why != ""
+		o.tooltip_text = why if why != "" else "Rent $%s a month. The garage stays open as a second team." % sim.money(sim.price(float(sim.db.rooms.office.rent_month)))
+		o.pressed.connect(func():
+			var err := sim.open_office()
+			if err == "":
+				sim.set_active_studio(int(sim.state.studios[-1].id))
+			_flash(err)
+			refresh())
+		studio_bar.add_child(o)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	studio_bar.add_child(spacer)
+	var bm := Button.new()
+	bm.text = "Done building" if build_on else "Build mode"
+	bm.pressed.connect(func():
+		build_on = not build_on
+		_cancel_build()
+		refresh())
+	studio_bar.add_child(bm)
+
+
+func _refresh_build_bar() -> void:
+	_clear(build_bar)
+	build_msg = null
+	build_bar.visible = build_on
+	if not build_on:
+		return
+	for f in sim.db.furniture:
+		var b := Button.new()
+		b.text = "%s $%s" % [f.name, sim.money(sim.furniture_price(f.id))]
+		b.toggle_mode = true
+		b.button_pressed = build_item == f.id and build_index < 0
+		b.disabled = float(sim.state.cash) < sim.furniture_price(f.id)
+		b.pressed.connect(func():
+			build_item = f.id
+			build_index = -1
+			build_rot = 0
+			view.set_selection([])
+			refresh())
+		build_bar.add_child(b)
+	var turn := Button.new()
+	turn.text = "Turn (R)"
+	turn.pressed.connect(_turn)
+	build_bar.add_child(turn)
+	var sell := Button.new()
+	sell.text = "Sell"
+	sell.disabled = build_index < 0
+	sell.pressed.connect(func():
+		var err := sim.sell_furniture(int(sim.state.active_studio), build_index)
+		_build_note(err if err != "" else "Sold.")
+		if err == "":
+			_cancel_build()
+		refresh())
+	build_bar.add_child(sell)
+	var cancel := Button.new()
+	cancel.text = "Cancel (Esc)"
+	cancel.pressed.connect(func(): _cancel_build(); refresh())
+	build_bar.add_child(cancel)
+	build_msg = Label.new()
+	build_msg.text = "Pick an item to buy, or click furniture in the room to move it. Computers come with each desk and upgrade by themselves."
+	build_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	build_msg.custom_minimum_size = Vector2(400, 0)
+	build_bar.add_child(build_msg)
+
+
+func _refresh_view() -> void:
+	var st := sim.studio()
+	if view.kind != st.kind:
+		view.show_studio(st.kind, st.layout, sim.staff_in().size(), sim.state.computer)
+	else:
+		view.refresh_layout(st.layout, sim.staff_in().size(), sim.state.computer)
+	if build_index >= 0 and build_index < st.layout.size():
+		var f: Dictionary = st.layout[build_index]
+		view.set_selection(sim.footprint(f.item, float(f.x), float(f.z), int(f.rot)))
+	else:
+		view.set_selection([])
+
+
+func _snap(v: float) -> float:
+	return round(v / SNAP) * SNAP
+
+
+func _on_floor_hovered(pos: Vector3) -> void:
+	if not build_on or build_item == "":
+		return
+	build_hover = Vector3(_snap(pos.x), 0, _snap(pos.z))
+	_show_ghost()
+
+
+func _show_ghost() -> void:
+	if build_item == "" or build_hover == Vector3.INF:
+		view.set_ghost("", Vector3.ZERO, 0, true)
+		return
+	var sid := int(sim.state.active_studio)
+	var err := sim.placement_error(sid, build_item, build_hover.x, build_hover.z, build_rot, build_index)
+	var r := sim.footprint(build_item, 0.0, 0.0, 0)
+	view.set_ghost(build_item, build_hover, build_rot, err == "", Vector2(r[2] - r[0], r[3] - r[1]))
+
+
+func _on_floor_clicked(pos: Vector3, _button: int) -> void:
+	if not build_on:
+		return
+	var sid := int(sim.state.active_studio)
+	var x := _snap(pos.x)
+	var z := _snap(pos.z)
+	if build_item == "":
+		# Pick up whatever is under the cursor to move it.
+		var idx := sim.furniture_at(sid, pos.x, pos.z)
+		if idx >= 0:
+			build_index = idx
+			build_item = sim.studio().layout[idx].item
+			build_rot = int(sim.studio().layout[idx].rot)
+			build_hover = Vector3(x, 0, z)
+			_build_note("Moving the %s. Click where it should go, R turns it." % sim.db.furniture_item(build_item).name.to_lower())
+			refresh()
+			_show_ghost()
+		return
+	var err := ""
+	if build_index >= 0:
+		err = sim.move_furniture(sid, build_index, x, z, build_rot)
+	else:
+		err = sim.buy_furniture(sid, build_item, x, z, build_rot)
+	if err != "":
+		_build_note(err)
+		return
+	_cancel_build()
+	refresh()
+
+
+func _turn() -> void:
+	build_rot = (build_rot + 1) % 4
+	_show_ghost()
+
+
+func _cancel_build() -> void:
+	build_item = ""
+	build_index = -1
+	build_rot = 0
+	build_hover = Vector3.INF
+	if view != null:
+		view.set_ghost("", Vector3.ZERO, 0, true)
+		view.set_selection([])
+
+
+func _build_note(text: String) -> void:
+	if build_msg != null and text != "":
+		build_msg.text = text
+
+
+func _input(event: InputEvent) -> void:
+	if not build_on or not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	if event.keycode == KEY_R:
+		_turn()
+	elif event.keycode == KEY_ESCAPE:
+		_cancel_build()
+		refresh()
+
+
+## Saves the graphics setting. Medium and High switch at once; Low also asks
+## Godot to start on the OpenGL renderer next time, which needs a restart.
+func set_quality(level: String) -> void:
+	quality = level
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("graphics", "quality", level)
+	cfg.save(SETTINGS_PATH)
+	var override := ConfigFile.new()
+	override.set_value("rendering", "renderer/rendering_method", "gl_compatibility" if level == "low" else "forward_plus")
+	override.save(OVERRIDE_PATH)
+	if view != null:
+		view.set_quality(level)
+	var now := RenderingServer.get_current_rendering_method()
+	if (level == "low") != (now == "gl_compatibility"):
+		_flash("Graphics set to %s. Restart the game to switch renderer." % level.capitalize())
+
+
 # ---------------------------------------------------------------- center panel
 
 func _refresh_center() -> void:
@@ -320,26 +608,36 @@ func _refresh_center() -> void:
 		key = "over"
 	elif not last_review.is_empty():
 		key = "review"
-	elif s.project.is_empty():
-		key = "plan"
-	elif s.awaiting == "effort":
-		key = "effort%d" % int(s.project.phase)
-	elif s.awaiting == "release":
-		key = "release"
+	elif sim.staff_in().is_empty():
+		key = "empty%d" % int(s.active_studio)
+	elif sim.project().is_empty():
+		key = "plan%d" % int(s.active_studio)
+	elif sim.awaiting() == "effort":
+		key = "effort%d_%d" % [int(sim.project().phase), int(s.active_studio)]
+	elif sim.awaiting() == "release":
+		key = "release%d" % int(s.active_studio)
 	else:
-		key = "working"
+		key = "working%d" % int(s.active_studio)
 	if key != center_key:
 		center_key = key
 		center_refs = {}
 		_clear(center_box)
-		match key:
-			"over": _build_game_over()
-			"review": _build_review()
-			"plan": _build_plan()
-			"release": _build_release()
-			"working": _build_working()
-			_: _build_effort()
-	if key == "working":
+		if key == "over":
+			_build_game_over()
+		elif key == "review":
+			_build_review()
+		elif key.begins_with("empty"):
+			_title(center_box, "Nobody works in the %s" % sim.studio().name.to_lower())
+			_label(center_box, "Hire someone here, or move people in from your other studio with the buttons on the left.")
+		elif key.begins_with("plan"):
+			_build_plan()
+		elif key.begins_with("release"):
+			_build_release()
+		elif key.begins_with("working"):
+			_build_working()
+		else:
+			_build_effort()
+	if key.begins_with("working"):
 		_update_working()
 
 
@@ -354,7 +652,7 @@ func _build_game_over() -> void:
 
 
 func _build_plan() -> void:
-	_title(center_box, "Plan a new game")
+	_title(center_box, "Plan a new game in the %s" % sim.studio().name.to_lower())
 	var title := LineEdit.new()
 	title.placeholder_text = "Game title (optional)"
 	center_box.add_child(title)
@@ -384,11 +682,11 @@ func _build_plan() -> void:
 			err_label.text = err
 		refresh())
 	center_box.add_child(start)
-	_label(center_box, "Time keeps running while you plan. Monthly costs: $%s living costs plus salaries." % sim.money(sim.price(float(sim.db.balance.living_cost_month))))
+	_label(center_box, "Time keeps running while you plan. Monthly costs: $%s living costs plus salaries and rent." % sim.money(sim.price(float(sim.db.balance.living_cost_month))))
 
 
 func _build_effort() -> void:
-	var p: Dictionary = sim.state.project
+	var p: Dictionary = sim.project()
 	var phase: int = int(p.phase)
 	_title(center_box, "%s: phase %d of 3" % [p.title, phase + 1])
 	_label(center_box, "%s %s on %s. Split your team's effort for this phase." % [
@@ -438,7 +736,7 @@ func _build_effort() -> void:
 
 
 func _build_working() -> void:
-	var p: Dictionary = sim.state.project
+	var p: Dictionary = sim.project()
 	_title(center_box, p.title)
 	center_refs.stage = _label(center_box, "")
 	var bar := ProgressBar.new()
@@ -452,7 +750,7 @@ func _build_working() -> void:
 
 
 func _update_working() -> void:
-	var p: Dictionary = sim.state.project
+	var p: Dictionary = sim.project()
 	if p.stage == "polish":
 		center_refs.stage.text = "Polishing: %d week%s left" % [int(p.polish_left), "" if int(p.polish_left) == 1 else "s"]
 	else:
@@ -462,7 +760,7 @@ func _update_working() -> void:
 
 
 func _build_release() -> void:
-	var p: Dictionary = sim.state.project
+	var p: Dictionary = sim.project()
 	_title(center_box, "%s is finished" % p.title)
 	_label(center_box, "Design %d   Tech %d   Bugs %d" % [int(p.design), int(p.tech), int(round(float(p.bugs)))])
 	_label(center_box, "Polishing removes bugs but costs weeks of salaries and living costs.")

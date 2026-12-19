@@ -29,8 +29,8 @@
    "max_desks": 6,
    "rent_month": 450,
    "lease_fee": 3000,
-   "unlock_cash": 30000,
-   "unlock_fans": 3000,
+   "unlock_cash": 60000,
+   "unlock_fans": 8000,
    "bounds": [-4.9, -3.9, 4.9, 3.9],
    "blocked": [],
    "start_layout": [

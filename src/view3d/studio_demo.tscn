@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/view3d/studio_view.gd" id="1_studio"]
+
+[node name="GarageDemo" type="Node3D"]
+script = ExtResource("1_studio")

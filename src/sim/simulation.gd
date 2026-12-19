@@ -241,7 +241,7 @@ func move_staff(staff_id: int, studio_id: int) -> String:
 			if free_seats(int(st.id)) <= 0:
 				return "No free desk in the %s." % st.name
 			s.studio = int(st.id)
-			_log("%s moves to the %s." % [s.name, st.name])
+			_log("%s to the %s." % ["You move" if s.founder else "%s moves" % s.name, st.name.to_lower()])
 			return ""
 	return "No such person."
 
