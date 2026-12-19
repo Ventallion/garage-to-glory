@@ -26,7 +26,7 @@ const SIZES := {
 ## Heights of the boards of the steel shelves, measured from the model.
 const SHELF_LEVELS := [0.12, 0.625, 1.13, 1.64]
 ## Where the camera looks and how far it starts zoomed out, per room.
-const CAMERA := {"garage": [Vector3(-0.3, 0.6, 0.2), 8.6], "office": [Vector3(0.0, 0.6, 0.0), 10.8]}
+const CAMERA := {"garage": [Vector3(-0.3, 0.6, 0.2), 8.6], "office": [Vector3(0.0, 0.6, 0.0), 13.5]}
 ## Screen colour of each computer era.
 const SCREEN_COLORS := {
 	"Terminal on a TV set": Color("4dff8f"), "Home micro": Color("7ad0ff"), "Beige PC": Color("ffb347"),
@@ -71,6 +71,13 @@ var _ghost: Node3D
 var _select_box: MeshInstance3D
 var _last_hover := Vector3.INF
 var _ghost_mode := false
+var rooms: Array = []
+var awards: Array = []
+var occupied: Variant = 1
+var desk_uids: Array = []
+var _overlay_root: Node3D
+var _signs: Array = []  # room name signs, hidden while the overlay shows names
+var overlay_on := false
 var _env: Environment
 ## "high" uses every lighting effect the renderer has; "medium" turns off
 ## bounced light and reflections; "low" is also what the OpenGL renderer gets.
@@ -99,11 +106,16 @@ func _ready() -> void:
 
 ## Rebuilds the room and its furniture. `layout` is the sim's list of
 ## {item, x, z, rot}; the first `count` desks get a person.
-func show_studio(room_kind: String, room_layout: Array, count: int, computer_name: String) -> void:
+## Rebuilds the room and its furniture. `room_layout` is the sim's list of
+## {uid, item, x, z, rot}; `who` is either how many desks have a person (the
+## first ones) or the uids of the desks people sit at. `room_list` holds the
+## marked rooms ({type, rect, walls}) and `award_list` the awards won.
+func show_studio(room_kind: String, room_layout: Array, who: Variant, computer_name: String, room_list: Array = [], award_list: Array = []) -> void:
 	var same_room := room_kind == kind
 	kind = room_kind
 	layout = room_layout.duplicate(true)
-	staff_count = count
+	rooms = room_list.duplicate(true)
+	awards = award_list.duplicate(true)
 	computer = computer_name
 	if _root != null:
 		_root.queue_free()
@@ -113,6 +125,8 @@ func show_studio(room_kind: String, room_layout: Array, count: int, computer_nam
 	add_child(_root)
 	people = []
 	screens = []
+	desk_uids = []
+	_signs = []
 	if kind == "office":
 		_build_office_room()
 	else:
@@ -126,27 +140,53 @@ func show_studio(room_kind: String, room_layout: Array, count: int, computer_nam
 		_root.add_child(node)
 		if f.item == "desk":
 			desk_index += 1
-	set_staff(count)
+			desk_uids.append(int(f.get("uid", -1)))
+	for room in rooms:
+		if room.walls:
+			_build_room_walls(room)
+	_overlay_root = Node3D.new()
+	_root.add_child(_overlay_root)
+	for room in rooms:
+		_build_room_overlay(room)
+	set_overlay(overlay_on)
+	set_occupied(who)
 	if not same_room and cam_pivot != null:
 		cam_pivot.position = CAMERA[kind][0]
 		zoom = CAMERA[kind][1]
 		_place_camera()
 
 
-## Same room, new furniture or people: cheaper than switching rooms, but
-## still a rebuild of the room's nodes.
-func refresh_layout(room_layout: Array, count: int, computer_name: String) -> void:
-	if room_layout == layout and computer_name == computer:
-		set_staff(count)
+## Same room, new furniture, rooms, awards or people. Only people changing
+## is cheap; anything else rebuilds the room's nodes.
+func refresh_layout(room_layout: Array, who: Variant, computer_name: String, room_list: Array = [], award_list: Array = []) -> void:
+	if room_layout == layout and computer_name == computer and room_list == rooms and award_list == awards:
+		set_occupied(who)
 		return
-	show_studio(kind, room_layout, count, computer_name)
+	show_studio(kind, room_layout, who, computer_name, room_list, award_list)
+
+
+## Shows people at desks: an int fills the first desks, an Array lists the
+## uids of occupied desks.
+func set_occupied(who: Variant) -> void:
+	occupied = who
+	for i in people.size():
+		var on: bool = i < int(who) if typeof(who) == TYPE_INT else desk_uids[i] in who
+		people[i].visible = on
+		screens[i].visible = on
+
+
+## Room colours and names on the floor, shown only in build mode.
+func set_overlay(on: bool) -> void:
+	overlay_on = on
+	if _overlay_root != null:
+		_overlay_root.visible = on
+	for sign in _signs:
+		sign.visible = not on
 
 
 func set_staff(count: int) -> void:
 	staff_count = count
-	for i in people.size():
-		people[i].visible = i < count
-		screens[i].visible = i < count
+	set_occupied(count)
 
 
 func set_working(on: bool) -> void:
@@ -701,6 +741,12 @@ func _build_item(item: String, desk_index: int) -> Node3D:
 			_build_whiteboard(holder)
 		"arcade":
 			_build_arcade(holder)
+		"poster":
+			var posters := [["STAR LANCER", Color("1f3a5f"), Color("f2b134")], ["NEON TIDE", Color("3f2a5f"), Color("ff8fb1")], ["MAZE RUNNER", Color("5f1f3a"), Color("6fe0c8")]]
+			var pick: Array = posters[desk_index % posters.size()]
+			_poster_on(holder, Vector3(0, 1.75, 0), pick[1], pick[2], pick[0])
+		"awards":
+			_build_awards(holder)
 	return holder
 
 
@@ -999,49 +1045,213 @@ func set_selection(rect: Array) -> void:
 ## A bright rented office: plaster walls, a warm wooden floor, tall windows
 ## along the back and pendant lights. Furniture comes from the layout.
 func _build_office_room() -> void:
+	# 14 x 10 m floor: big enough for two or three rooms.
 	var floor_mat := _tex_mat("wood_table_worn", 1.2, Color("cfa57a"))
 	var wall := _tex_mat("painted_plaster_wall", 2.0, Color("eee6d8"), true)
 	var wall_side := _tex_mat("painted_plaster_wall", 2.0, Color("e2d6c3"), true)
 	var cap := _tex_mat("painted_plaster_wall", 2.0, Color("4a4f58"))
 	var trim := _mat(Color("8a6a4c"), 0.6)
-	_box(Vector3(10.2, 0.24, 8.2), Vector3(0, -0.12, 0), floor_mat, _root, 0.06)
-	_box(Vector3(10.4, 3, 0.2), Vector3(0, 1.5, -4.2), wall, _root, 0.02)
-	_box(Vector3(0.2, 3, 8.4), Vector3(-5.2, 1.5, 0), wall_side, _root, 0.02)
-	_box(Vector3(10.44, 0.06, 0.24), Vector3(0, 3.02, -4.2), cap, _root, 0.02)
-	_box(Vector3(0.24, 0.06, 8.44), Vector3(-5.2, 3.02, 0), cap, _root, 0.02)
-	_box(Vector3(10.2, 0.14, 0.04), Vector3(0, 0.07, -4.08), trim, _root, 0.01)
-	_box(Vector3(0.04, 0.14, 8.2), Vector3(-5.08, 0.07, 0), trim, _root, 0.01)
+	_box(Vector3(14.2, 0.24, 10.2), Vector3(0, -0.12, 0), floor_mat, _root, 0.06)
+	_box(Vector3(14.4, 3, 0.2), Vector3(0, 1.5, -5.05), wall, _root, 0.02)
+	_box(Vector3(0.2, 3, 10.4), Vector3(-7.05, 1.5, 0), wall_side, _root, 0.02)
+	_box(Vector3(14.44, 0.06, 0.24), Vector3(0, 3.02, -5.05), cap, _root, 0.02)
+	_box(Vector3(0.24, 0.06, 10.44), Vector3(-7.05, 3.02, 0), cap, _root, 0.02)
+	_box(Vector3(14.2, 0.14, 0.04), Vector3(0, 0.07, -4.93), trim, _root, 0.01)
+	_box(Vector3(0.04, 0.14, 10.2), Vector3(-6.93, 0.07, 0), trim, _root, 0.01)
 
-	# Three tall windows in the back wall.
+	# Four tall windows in the back wall.
 	var frame := _mat(Color("f4f1ea"), 0.5)
-	for x in [-2.9, 0.4, 3.4]:
-		_box(Vector3(1.8, 1.7, 0.12), Vector3(x, 1.65, -4.08), frame, _root, 0.03)
-		_box(Vector3(1.6, 1.5, 0.13), Vector3(x, 1.65, -4.075), _glow(Color("cfe9ff"), 1.1), _root, 0.0)
-		_box(Vector3(0.05, 1.5, 0.14), Vector3(x, 1.65, -4.07), frame, _root, 0.01)
-		_box(Vector3(1.6, 0.05, 0.14), Vector3(x, 1.65, -4.07), frame, _root, 0.01)
+	for x in [-4.6, -0.6, 2.6, 5.4]:
+		if _back_wall_taken(x, 0.9):
+			continue
+		_box(Vector3(1.8, 1.7, 0.12), Vector3(x, 1.65, -4.93), frame, _root, 0.03)
+		_box(Vector3(1.6, 1.5, 0.13), Vector3(x, 1.65, -4.925), _glow(Color("cfe9ff"), 1.1), _root, 0.0)
+		_box(Vector3(0.05, 1.5, 0.14), Vector3(x, 1.65, -4.92), frame, _root, 0.01)
+		_box(Vector3(1.6, 0.05, 0.14), Vector3(x, 1.65, -4.92), frame, _root, 0.01)
 		var beam := SpotLight3D.new()
-		beam.position = Vector3(x, 2.3, -3.6)
+		beam.position = Vector3(x, 2.3, -4.45)
 		beam.rotation_degrees = Vector3(-55, 0, 0)
 		beam.light_color = Color("ffe8c4")
 		beam.light_energy = 0.8
-		beam.spot_range = 5.0
+		beam.spot_range = 5.5
 		beam.spot_angle = 30.0
 		_root.add_child(beam)
 
-	# Door on the side wall, the studio's name on a sign, a clock and posters.
-	_box(Vector3(0.1, 2.15, 1.0), Vector3(-5.08, 1.075, 2.6), _mat(Color("7fa7c9"), 0.5), _root, 0.03)
-	_sphere(0.04, Vector3(-5.0, 1.05, 2.25), _mat(Color("c9b26b"), 0.3, 0.8))
-	_poster(Vector3(-5.09, 1.9, 0.6), Color("1f3a5f"), Color("f2b134"), "STAR LANCER", true)
-	_poster(Vector3(-5.09, 1.9, -1.6), Color("3f2a5f"), Color("ff8fb1"), "NEON TIDE", true)
-	_prop("wall_clock", Vector3(2.0, 2.65, -4.09))
+	# Front door on the side wall, near the front corner, and a clock.
+	_box(Vector3(0.1, 2.15, 1.0), Vector3(-6.93, 1.075, 3.6), _mat(Color("7fa7c9"), 0.5), _root, 0.03)
+	_sphere(0.04, Vector3(-6.85, 1.05, 3.25), _mat(Color("c9b26b"), 0.3, 0.8))
+	_prop("wall_clock", Vector3(0.9, 2.65, -4.94))
 
-	# Soft ceiling light over the work area (the ceiling itself is cut away).
-	for x in [-2.0, 2.0]:
-		var lamp := OmniLight3D.new()
-		lamp.position = Vector3(x, 2.8, 0.3)
-		lamp.light_color = Color("ffe0b0")
-		lamp.light_energy = 0.9
-		lamp.omni_range = 6.0
-		lamp.omni_attenuation = 1.4
-		lamp.shadow_enabled = false
-		_root.add_child(lamp)
+	# Soft ceiling light over the floor (the ceiling itself is cut away).
+	for x in [-4.0, 0.0, 4.0]:
+		for z in [-2.0, 2.2]:
+			var lamp := OmniLight3D.new()
+			lamp.position = Vector3(x, 2.8, z)
+			lamp.light_color = Color("ffe0b0")
+			lamp.light_energy = 0.6
+			lamp.omni_range = 5.5
+			lamp.omni_attenuation = 1.4
+			lamp.shadow_enabled = false
+			_root.add_child(lamp)
+
+
+# ---------------------------------------------------------------- rooms, walls, wall items
+
+## True if a poster or awards wall hangs on the office's back wall within
+## `half` metres of x: the window there is bricked up so the item has a wall.
+func _back_wall_taken(x: float, half: float) -> bool:
+	if db == null:
+		return false
+	var back: float = float(db.rooms[kind].bounds[1])
+	for f in layout:
+		var item: Dictionary = db.furniture_item(f.item)
+		if not item.get("wall", false) or int(f.rot) % 4 != 0:
+			continue
+		if abs(float(f.z) - float(item.d) / 2.0 - back) > 0.06:
+			continue
+		if abs(float(f.x) - x) < half + float(item.w) / 2.0:
+			return true
+	return false
+
+
+func _poster_on(holder: Node3D, pos: Vector3, bg: Color, fg: Color, title: String) -> void:
+	var p := Node3D.new()
+	p.position = pos
+	holder.add_child(p)
+	_box(Vector3(0.7, 0.95, 0.015), Vector3.ZERO, _mat(bg, 0.7), p, 0.005)
+	_sphere(0.16, Vector3(0, 0.12, 0.01), _mat(fg, 0.5), p).scale = Vector3(1, 1, 0.1)
+	var label := Label3D.new()
+	label.text = title
+	label.font_size = 40
+	label.pixel_size = 0.0027
+	label.modulate = fg
+	label.position = Vector3(0, -0.3, 0.012)
+	p.add_child(label)
+
+
+## A wooden board with a framed plaque for each award won (up to eight).
+func _build_awards(holder: Node3D) -> void:
+	_box(Vector3(1.5, 0.95, 0.03), Vector3(0, 1.75, -0.02), _mat(Color("6b4a30"), 0.6), holder, 0.01)
+	var title := Label3D.new()
+	title.text = "AWARDS"
+	title.font_size = 36
+	title.pixel_size = 0.003
+	title.position = Vector3(0, 2.13, 0.0)
+	title.modulate = Color("f2d27a")
+	holder.add_child(title)
+	var list: Array = awards if not _ghost_mode else []
+	for i in min(list.size(), 8):
+		var a: Dictionary = list[i]
+		var x: float = -0.54 + (i % 4) * 0.36
+		var y: float = 1.88 - (i / 4) * 0.38
+		var gold: bool = a.kind == "Critics' Choice"
+		_box(Vector3(0.3, 0.3, 0.02), Vector3(x, y, 0.0), _mat(Color("2b2b2b"), 0.4), holder, 0.005)
+		_box(Vector3(0.24, 0.24, 0.022), Vector3(x, y, 0.002), _mat(Color("f0d27a") if gold else Color("cfd6de"), 0.3, 0.7), holder, 0.004)
+		var l := Label3D.new()
+		l.text = str(a.game).substr(0, 12)
+		l.font_size = 22
+		l.pixel_size = 0.0022
+		l.position = Vector3(x, y - 0.08, 0.016)
+		l.modulate = Color("3a2a10")
+		holder.add_child(l)
+	if list.is_empty() and not _ghost_mode:
+		var e := Label3D.new()
+		e.text = "Win awards to fill this wall"
+		e.font_size = 24
+		e.pixel_size = 0.0025
+		e.position = Vector3(0, 1.75, 0.0)
+		e.modulate = Color("e8dcc8")
+		holder.add_child(e)
+
+
+## Walls around a room. Like a dollhouse cutaway, the back and left walls are
+## full height (posters and awards hang there) and the walls facing the
+## camera are kept low, with a doorway in the front wall.
+func _build_room_walls(room: Dictionary) -> void:
+	var r: Array = room.rect
+	var wall := _tex_mat("painted_plaster_wall", 2.0, Color("f1eadf"), true)
+	var low := _mat(Color("d9c7ab"), 0.6)
+	var cap := _mat(Color("8a6a4c"), 0.5)
+	var t := 0.1
+	var h := 2.4
+	var lh := 0.55
+	var w: float = r[2] - r[0]
+	var d: float = r[3] - r[1]
+	# Back wall (min z) and left wall (min x): full height, outside the room.
+	# Where the room meets the office's own wall, that wall already stands.
+	var bounds: Array = db.rooms[kind].bounds if db != null else [-99, -99, 99, 99]
+	if abs(r[1] - float(bounds[1])) > 0.06:
+		_box(Vector3(w + t, h, t), Vector3((r[0] + r[2]) / 2.0, h / 2.0, r[1] - t / 2.0), wall, _root, 0.01)
+		_box(Vector3(w + t, 0.04, t + 0.02), Vector3((r[0] + r[2]) / 2.0, h, r[1] - t / 2.0), cap, _root, 0.005)
+	if abs(r[0] - float(bounds[0])) > 0.06:
+		_box(Vector3(t, h, d), Vector3(r[0] - t / 2.0, h / 2.0, (r[1] + r[3]) / 2.0), wall, _root, 0.01)
+		_box(Vector3(t + 0.02, 0.04, d), Vector3(r[0] - t / 2.0, h, (r[1] + r[3]) / 2.0), cap, _root, 0.005)
+	# Right wall (max x): low.
+	_box(Vector3(t, lh, d + t), Vector3(r[2] + t / 2.0, lh / 2.0, (r[1] + r[3]) / 2.0 + t / 2.0), low, _root, 0.01)
+	# Front wall (max z): low, with the doorway gap.
+	var mid: float = (r[0] + r[2]) / 2.0
+	var half: float = float(db.studio_rules.door_width) / 2.0 if db != null else 0.5
+	var left_len: float = mid - half - r[0]
+	var right_len: float = r[2] - (mid + half)
+	_box(Vector3(left_len + t, lh, t), Vector3(r[0] - t + (left_len + t) / 2.0, lh / 2.0, r[3] + t / 2.0), low, _root, 0.01)
+	_box(Vector3(right_len + t, lh, t), Vector3(mid + half + (right_len + t) / 2.0, lh / 2.0, r[3] + t / 2.0), low, _root, 0.01)
+	# A sign over the doorway with the room's name.
+	var rt := _room_type(room.type)
+	var sign := Label3D.new()
+	sign.text = str(rt.get("name", room.type)).to_upper()
+	sign.font_size = 48
+	sign.pixel_size = 0.004
+	sign.outline_size = 8
+	sign.modulate = Color.WHITE
+	sign.outline_modulate = Color(rt.get("color", "888888")).darkened(0.4)
+	sign.position = Vector3(mid, lh + 0.18, r[3] + t / 2.0 + 0.01)
+	_root.add_child(sign)
+	_signs.append(sign)
+
+
+func _room_type(id: String) -> Dictionary:
+	if db == null:
+		return {}
+	return db.room_type(id)
+
+
+## Build-mode overlay: a tinted area with an outline and the room's name.
+func _build_room_overlay(room: Dictionary) -> void:
+	var r: Array = room.rect
+	var rt := _room_type(room.type)
+	var c := Color(str(rt.get("color", "888888")))
+	var fill := StandardMaterial3D.new()
+	fill.albedo_color = Color(c, 0.35)
+	fill.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fill.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_box(Vector3(r[2] - r[0], 0.01, r[3] - r[1]), Vector3((r[0] + r[2]) / 2.0, 0.015, (r[1] + r[3]) / 2.0), fill, _overlay_root, 0.0)
+	var edge := StandardMaterial3D.new()
+	edge.albedo_color = c
+	edge.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for e in [[r[0], r[1], r[2], r[1] + 0.06], [r[0], r[3] - 0.06, r[2], r[3]], [r[0], r[1], r[0] + 0.06, r[3]], [r[2] - 0.06, r[1], r[2], r[3]]]:
+		_box(Vector3(e[2] - e[0], 0.012, e[3] - e[1]), Vector3((e[0] + e[2]) / 2.0, 0.02, (e[1] + e[3]) / 2.0), edge, _overlay_root, 0.0)
+	var l := Label3D.new()
+	l.text = str(rt.get("name", room.type)).to_upper()
+	l.font_size = 64
+	l.pixel_size = 0.006
+	l.outline_size = 10
+	l.outline_modulate = Color(0, 0, 0, 0.5)
+	l.rotation_degrees = Vector3(-90, 0, 0)
+	l.position = Vector3((r[0] + r[2]) / 2.0, 0.05, r[3] - 0.45)
+	_overlay_root.add_child(l)
+
+
+## Preview of a room being marked: a tinted rectangle, or nothing.
+func set_room_ghost(rect: Array, color: Color) -> void:
+	var old := _root.get_node_or_null("RoomGhost") if _root != null else null
+	if old != null:
+		old.queue_free()
+		_root.remove_child(old)
+	if rect.is_empty() or _root == null:
+		return
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(color, 0.4)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var g := _box(Vector3(max(rect[2] - rect[0], 0.05), 0.02, max(rect[3] - rect[1], 0.05)), Vector3((rect[0] + rect[2]) / 2.0, 0.03, (rect[1] + rect[3]) / 2.0), m, _root, 0.0)
+	g.name = "RoomGhost"

@@ -13,6 +13,8 @@ var cpi: Dictionary = {}
 var rooms: Dictionary = {}
 var furniture: Array = []
 var computers: Array = []
+var room_types: Array = []
+var studio_rules: Dictionary = {}
 
 var _topic_by_id := {}
 var _genre_by_id := {}
@@ -48,6 +50,8 @@ func load_dir(dir: String) -> bool:
 	rooms = data.studios.rooms
 	furniture = data.studios.furniture
 	computers = data.studios.computers
+	room_types = data.studios.room_types
+	studio_rules = data.studios
 	_index()
 	return true
 
@@ -116,3 +120,10 @@ func computer_for(year: int) -> Dictionary:
 		if year >= int(c.from):
 			out = c
 	return out
+
+
+func room_type(id: String) -> Dictionary:
+	for r in room_types:
+		if r.id == id:
+			return r
+	return {}

@@ -9,7 +9,7 @@ extends RefCounted
 signal logged(text: String)
 
 const ContentDB = preload("res://src/sim/content_db.gd")
-const SAVE_VERSION := 2
+const SAVE_VERSION := 3
 ## What a person can work on. "both" splits their time between design and tech.
 const JOBS := ["both", "design", "tech", "polish", "research"]
 const JOB_NAMES := {"both": "Design & Tech", "design": "Design", "tech": "Tech", "polish": "Polish", "research": "Research"}
@@ -58,6 +58,7 @@ func new_game(studio_name: String, seed_value: int = -1) -> void:
 		"active_studio": 0,
 		"computer": db.computer_for(int(b.start_year)).name,
 		"games": [],
+		"awards": [],
 		"ips": [],
 		"best_quality": 0.0,
 		"last_combo": "",
@@ -69,9 +70,10 @@ func new_game(studio_name: String, seed_value: int = -1) -> void:
 	var founder := {
 		"id": _next_id(), "name": "You", "founder": true,
 		"design": 32.0, "tech": 32.0, "salary": 0.0,
-		"studio": garage.id, "job": "both",
+		"studio": garage.id, "job": "both", "desk": -1,
 	}
 	state.staff.append(founder)
+	_seat_all(int(garage.id))
 	_refresh_candidates()
 	_log("%s opens in a garage." % state.studio_name)
 
@@ -187,11 +189,7 @@ func capacity(studio_id: int = -1) -> int:
 	var st := studio(studio_id)
 	if st.is_empty():
 		return 0
-	var desks := 0
-	for f in st.layout:
-		if db.furniture_item(f.item).get("seat", false):
-			desks += 1
-	return mini(desks, int(db.rooms[st.kind].max_desks))
+	return desks(int(st.id)).size()
 
 
 ## Kept for slice 0.1 callers: the seats in the garage.
@@ -224,6 +222,9 @@ func set_job(staff_id: int, job: String) -> String:
 		return "Unknown job."
 	for s in state.staff:
 		if int(s.id) == staff_id:
+			var room := room_of(s)
+			if not room.is_empty():
+				return "%s works in the %s room, which sets their job. Seat them on the open floor to choose it by hand." % [s.name, db.room_type(room.type).name]
 			s.job = job
 			return ""
 	return "No such person."
@@ -241,6 +242,8 @@ func move_staff(staff_id: int, studio_id: int) -> String:
 			if free_seats(int(st.id)) <= 0:
 				return "No free desk in the %s." % st.name
 			s.studio = int(st.id)
+			s.desk = -1
+			_seat_all(int(st.id))
 			_log("%s to the %s." % ["You move" if s.founder else "%s moves" % s.name, st.name.to_lower()])
 			return ""
 	return "No such person."
@@ -283,7 +286,9 @@ func hire(candidate_id: int, studio_id: int = -1) -> String:
 			state.candidates.remove_at(i)
 			c.studio = int(st.id)
 			c.job = _default_job(c)
+			c.desk = -1
 			state.staff.append(c)
+			_seat_all(int(st.id))
 			state.cash -= fee
 			_log("%s joins the studio for $%s a month." % [c.name, _money(price(c.salary))])
 			return ""
@@ -308,8 +313,8 @@ func _new_studio(kind: String) -> Dictionary:
 	var room: Dictionary = db.rooms[kind]
 	var layout := []
 	for f in room.start_layout:
-		layout.append({"item": f.item, "x": float(f.x), "z": float(f.z), "rot": int(f.rot)})
-	return {"id": _next_id(), "kind": kind, "name": room.name, "project": {}, "awaiting": "", "layout": layout}
+		layout.append({"uid": _next_id(), "item": f.item, "x": float(f.x), "z": float(f.z), "rot": int(f.rot)})
+	return {"id": _next_id(), "kind": kind, "name": room.name, "project": {}, "awaiting": "", "layout": layout, "rooms": []}
 
 
 func _sid(studio_id: int) -> int:
@@ -408,7 +413,61 @@ func placement_error(studio_id: int, item_id: String, x: float, z: float, rot: i
 		var f: Dictionary = st.layout[i]
 		if _overlap(r, footprint(f.item, float(f.x), float(f.z), int(f.rot))):
 			return "It would overlap the %s." % db.furniture_item(f.item).name.to_lower()
+	for area in st.rooms:
+		if not area.walls:
+			continue
+		if _overlap(r, area.rect) and not _inside(r, area.rect):
+			return "It would go through the %s room's wall." % db.room_type(area.type).name
+		if _overlap(r, door_rect(area)):
+			return "That would block the door."
+	if db.furniture_item(item_id).get("wall", false) and _wall_behind(st, r, rot) == "":
+		return "Posters and awards hang on a wall: the back or left wall, or a walled room's."
 	return ""
+
+
+static func _inside(a: Array, b: Array) -> bool:
+	return a[0] >= b[0] - 0.001 and a[1] >= b[1] - 0.001 and a[2] <= b[2] + 0.001 and a[3] <= b[3] + 0.001
+
+
+## Which wall a wall item's back rests on ("" if none). Rotation 0 faces +z,
+## backed by a wall along its min z; rotation 3 faces +x, backed along min x.
+func _wall_behind(st: Dictionary, r: Array, rot: int) -> String:
+	var bounds: Array = db.rooms[st.kind].bounds
+	var rot4 := posmod(rot, 4)
+	if rot4 == 0 and abs(r[1] - float(bounds[1])) < 0.06:
+		return "back"
+	if rot4 == 3 and abs(r[0] - float(bounds[0])) < 0.06:
+		return "left"
+	for room in st.rooms:
+		if not room.walls or not _inside(r, room.rect):
+			continue
+		if rot4 == 0 and abs(r[1] - float(room.rect[1])) < 0.06:
+			return "room"
+		if rot4 == 3 and abs(r[0] - float(room.rect[0])) < 0.06:
+			return "room"
+	return ""
+
+
+## Snaps a wall item near (x, z) onto the closest wall it can hang on.
+## Returns [x, z, rot], or [] if no wall is close.
+func wall_snap(studio_id: int, item_id: String, x: float, z: float) -> Array:
+	var st := studio(studio_id)
+	var f := db.furniture_item(item_id)
+	var half_d: float = float(f.d) / 2.0
+	var bounds: Array = db.rooms[st.kind].bounds
+	var options := [[x, float(bounds[1]) + half_d, 0], [float(bounds[0]) + half_d, z, 3]]
+	for room in st.rooms:
+		if room.walls:
+			options.append([x, float(room.rect[1]) + half_d, 0])
+			options.append([float(room.rect[0]) + half_d, z, 3])
+	var best := []
+	var best_d := 1.2
+	for o in options:
+		var d: float = abs(float(o[0]) - x) + abs(float(o[1]) - z)
+		if d < best_d and _wall_behind(st, footprint(item_id, float(o[0]), float(o[1]), int(o[2])), int(o[2])) != "":
+			best_d = d
+			best = o
+	return best
 
 
 func furniture_price(item_id: String) -> float:
@@ -435,7 +494,8 @@ func buy_furniture(studio_id: int, item_id: String, x: float, z: float, rot: int
 	if float(state.cash) < cost:
 		return "Not enough money for that."
 	state.cash = float(state.cash) - cost
-	st.layout.append({"item": item_id, "x": x, "z": z, "rot": posmod(rot, 4)})
+	st.layout.append({"uid": _next_id(), "item": item_id, "x": x, "z": z, "rot": posmod(rot, 4)})
+	_seat_all(int(st.id))
 	return ""
 
 
@@ -461,10 +521,17 @@ func sell_furniture(studio_id: int, index: int) -> String:
 		return "Nothing there."
 	var f: Dictionary = st.layout[index]
 	var item := db.furniture_item(f.item)
-	if item.get("seat", false) and free_seats(int(st.id)) <= 0:
-		return "Someone works at that desk. Move them first."
+	if item.get("seat", false):
+		for p in staff_in(int(st.id)):
+			if int(p.desk) == int(f.uid):
+				if free_seats(int(st.id)) <= 0:
+					return "Someone works at that desk. Move them first."
 	st.layout.remove_at(index)
 	state.cash = float(state.cash) + price(float(item.cost)) * float(item.sell_back)
+	for p in staff_in(int(st.id)):
+		if int(p.desk) == int(f.uid):
+			p.desk = -1
+	_seat_all(int(st.id))
 	return ""
 
 
@@ -496,6 +563,224 @@ func _check_computers() -> void:
 
 func computer_output() -> float:
 	return float(db.computer_for(year()).output)
+
+
+# ---------------------------------------------------------------- rooms and seats
+
+## Desks in a studio, up to what the room allows, in placement order.
+func desks(studio_id: int = -1) -> Array:
+	var st := studio(studio_id)
+	var out := []
+	if st.is_empty():
+		return out
+	for f in st.layout:
+		if db.furniture_item(f.item).get("seat", false) and out.size() < int(db.rooms[st.kind].max_desks):
+			out.append(f)
+	return out
+
+
+## Gives everyone in a studio a desk: people keep theirs, others take the
+## first free one.
+func _seat_all(studio_id: int) -> void:
+	var list := desks(studio_id)
+	var taken := {}
+	var valid := {}
+	for f in list:
+		valid[int(f.uid)] = true
+	for p in staff_in(studio_id):
+		if valid.has(int(p.get("desk", -1))) and not taken.has(int(p.desk)):
+			taken[int(p.desk)] = true
+		else:
+			p.desk = -1
+	for p in staff_in(studio_id):
+		if int(p.desk) >= 0:
+			continue
+		for f in list:
+			if not taken.has(int(f.uid)):
+				p.desk = int(f.uid)
+				taken[int(f.uid)] = true
+				break
+
+
+func _item_by_uid(st: Dictionary, uid: int) -> Dictionary:
+	for f in st.layout:
+		if int(f.get("uid", -1)) == uid:
+			return f
+	return {}
+
+
+## The room a point is in, or {}.
+func room_at(studio_id: int, x: float, z: float) -> Dictionary:
+	var st := studio(studio_id)
+	for room in st.get("rooms", []):
+		var r: Array = room.rect
+		if x >= r[0] and x <= r[2] and z >= r[1] and z <= r[3]:
+			return room
+	return {}
+
+
+## The room a person's desk stands in, or {} on the open floor.
+func room_of(p: Dictionary) -> Dictionary:
+	var st := studio(int(p.studio))
+	var f := _item_by_uid(st, int(p.get("desk", -1)))
+	if f.is_empty():
+		return {}
+	return room_at(int(st.id), float(f.x), float(f.z))
+
+
+## What a person actually works on: their room's job, or their own on the
+## open floor.
+func job_of(p: Dictionary) -> String:
+	var room := room_of(p)
+	if not room.is_empty():
+		return str(db.room_type(room.type).job)
+	return str(p.get("job", "both"))
+
+
+## Moves a person to a free desk in a room (room_id -1: the open floor).
+func seat_in_room(staff_id: int, room_id: int) -> String:
+	for p in state.staff:
+		if int(p.id) != staff_id:
+			continue
+		var sid := int(p.studio)
+		var taken := {}
+		for q in staff_in(sid):
+			taken[int(q.desk)] = true
+		for f in desks(sid):
+			if taken.has(int(f.uid)):
+				continue
+			var room := room_at(sid, float(f.x), float(f.z))
+			if (room_id < 0 and room.is_empty()) or (not room.is_empty() and int(room.id) == room_id):
+				p.desk = int(f.uid)
+				return ""
+		return "No free desk there. Buy one in build mode."
+	return "No such person."
+
+
+## Free desks in a room (room_id -1: open floor).
+func free_desks_in(studio_id: int, room_id: int) -> int:
+	var taken := {}
+	for q in staff_in(studio_id):
+		taken[int(q.desk)] = true
+	var n := 0
+	for f in desks(studio_id):
+		if taken.has(int(f.uid)):
+			continue
+		var room := room_at(studio_id, float(f.x), float(f.z))
+		if (room_id < 0 and room.is_empty()) or (not room.is_empty() and int(room.id) == room_id):
+			n += 1
+	return n
+
+
+## Marks an area of the office as a room of a type. Areas snap to 0.25 m.
+func create_room(studio_id: int, type_id: String, rect: Array) -> String:
+	var st := studio(studio_id)
+	if st.is_empty():
+		return "No such studio."
+	if st.kind == "garage":
+		return "The garage is one open space. Rooms need an office."
+	if db.room_type(type_id).is_empty():
+		return "Unknown room type."
+	var r := [min(rect[0], rect[2]), min(rect[1], rect[3]), max(rect[0], rect[2]), max(rect[1], rect[3])]
+	var min_size: float = float(db.studio_rules.room_min_size)
+	if r[2] - r[0] < min_size or r[3] - r[1] < min_size:
+		return "A room needs to be at least %.1f by %.1f metres." % [min_size, min_size]
+	var bounds: Array = db.rooms[st.kind].bounds
+	if not _inside(r, bounds):
+		return "That's outside the office."
+	for other in st.rooms:
+		if _overlap(r, other.rect):
+			return "It would overlap the %s room." % db.room_type(other.type).name
+	st.rooms.append({"id": _next_id(), "type": type_id, "rect": r, "walls": false})
+	return ""
+
+
+func studio_room(studio_id: int, room_id: int) -> Dictionary:
+	for room in studio(studio_id).get("rooms", []):
+		if int(room.id) == room_id:
+			return room
+	return {}
+
+
+func set_room_type(studio_id: int, room_id: int, type_id: String) -> String:
+	var room := studio_room(studio_id, room_id)
+	if room.is_empty() or db.room_type(type_id).is_empty():
+		return "No such room."
+	room.type = type_id
+	return ""
+
+
+func delete_room(studio_id: int, room_id: int) -> String:
+	var st := studio(studio_id)
+	var room := studio_room(studio_id, room_id)
+	if room.is_empty():
+		return "No such room."
+	if room.walls:
+		var err := remove_walls(studio_id, room_id)
+		if err != "":
+			return err
+	st.rooms.erase(room)
+	return ""
+
+
+func wall_price(room: Dictionary) -> float:
+	var r: Array = room.rect
+	var perimeter: float = 2.0 * ((r[2] - r[0]) + (r[3] - r[1]))
+	return price(float(db.studio_rules.wall_cost_per_m) * perimeter)
+
+
+## The doorway of a walled room: a gap in the middle of its front (+z) wall,
+## kept clear on both sides.
+func door_rect(room: Dictionary) -> Array:
+	var r: Array = room.rect
+	var mid: float = (r[0] + r[2]) / 2.0
+	var half: float = float(db.studio_rules.door_width) / 2.0
+	return [mid - half, r[3] - 0.5, mid + half, r[3] + 0.5]
+
+
+func build_walls(studio_id: int, room_id: int) -> String:
+	var st := studio(studio_id)
+	var room := studio_room(studio_id, room_id)
+	if room.is_empty():
+		return "No such room."
+	if room.walls:
+		return "That room already has walls."
+	for f in st.layout:
+		var fr := footprint(f.item, float(f.x), float(f.z), int(f.rot))
+		if _overlap(fr, room.rect) and not _inside(fr, room.rect):
+			return "The %s is in the way of the wall. Move it first." % db.furniture_item(f.item).name.to_lower()
+		if _overlap(fr, door_rect(room)):
+			return "The %s is in the way of the door. Move it first." % db.furniture_item(f.item).name.to_lower()
+	var cost := wall_price(room)
+	if float(state.cash) < cost:
+		return "Walls for that room cost $%s." % _money(cost)
+	state.cash = float(state.cash) - cost
+	room.walls = true
+	return ""
+
+
+func remove_walls(studio_id: int, room_id: int) -> String:
+	var st := studio(studio_id)
+	var room := studio_room(studio_id, room_id)
+	if room.is_empty() or not room.walls:
+		return "That room has no walls."
+	room.walls = false
+	for f in st.layout:
+		if db.furniture_item(f.item).get("wall", false) and _wall_behind(st, footprint(f.item, float(f.x), float(f.z), int(f.rot)), int(f.rot)) == "":
+			room.walls = true
+			return "Take the posters and awards off its walls first."
+	return ""
+
+
+# ---------------------------------------------------------------- awards
+
+func _award(kind: String, game: Dictionary) -> void:
+	var name := "%s: %s" % [kind, game.title]
+	for a in state.awards:
+		if a.name == name:
+			return
+	state.awards.append({"name": name, "kind": kind, "game": game.title, "year": year()})
+	_log("Award! %s. Hang it on an awards wall." % name)
 
 
 # ---------------------------------------------------------------- research
@@ -686,10 +971,10 @@ func set_effort(shares: Array, studio_id: int = -1) -> String:
 
 
 ## True when the job is the thing this person is best at.
-static func _job_matches(s: Dictionary) -> bool:
-	if s.job == "design":
+static func _job_matches(s: Dictionary, job: String) -> bool:
+	if job == "design":
 		return float(s.design) >= float(s.tech)
-	if s.job == "tech":
+	if job == "tech":
 		return float(s.tech) >= float(s.design)
 	return false
 
@@ -704,8 +989,9 @@ func _team_output(st: Dictionary) -> Dictionary:
 	var d := 0.0
 	var t := 0.0
 	for s in staff_in(int(st.id)):
-		var m: float = bonus if _job_matches(s) else 1.0
-		match str(s.job):
+		var job := job_of(s)
+		var m: float = bonus if _job_matches(s, job) else 1.0
+		match job:
 			"both":
 				d += float(s.design) / 30.0 * base
 				t += float(s.tech) / 30.0 * base
@@ -722,9 +1008,10 @@ func _bug_fixing(st: Dictionary, polish_stage: bool) -> float:
 	var out := 0.0
 	var per: float = float(db.balance.polish_bugs_week) * computer_output()
 	for s in staff_in(int(st.id)):
-		if s.job == "research":
+		var job := job_of(s)
+		if job == "research":
 			continue
-		if s.job == "polish":
+		if job == "polish":
 			out += per * float(s.tech) / 30.0 * float(db.balance.job_match_bonus)
 		elif polish_stage:
 			out += per * float(s.tech) / 30.0
@@ -733,14 +1020,14 @@ func _bug_fixing(st: Dictionary, polish_stage: bool) -> float:
 
 ## People on the game: everyone in the studio except researchers.
 func _workers(st: Dictionary) -> Array:
-	return staff_in(int(st.id)).filter(func(s): return s.job != "research")
+	return staff_in(int(st.id)).filter(func(s): return job_of(s) != "research")
 
 
 func _avg_tech(st: Dictionary) -> float:
 	var t := 0.0
 	var n := 0
 	for s in _workers(st):
-		if s.job == "both" or s.job == "tech":
+		if job_of(s) == "both" or job_of(s) == "tech":
 			t += float(s.tech)
 			n += 1
 	return t / n if n > 0 else 30.0
@@ -750,7 +1037,7 @@ func _avg_tech(st: Dictionary) -> float:
 func _research_tick() -> void:
 	var per: float = float(db.balance.research_rp_week)
 	for s in state.staff:
-		if s.job == "research":
+		if job_of(s) == "research":
 			state.rp = float(state.rp) + per * (float(s.design) + float(s.tech)) / 60.0 * computer_output()
 
 
@@ -960,12 +1247,14 @@ func release(marketing_index: int = 0, studio_id: int = -1) -> Dictionary:
 	var growth := {"both": [1.0, 1.0], "design": [1.4, 0.3], "tech": [0.3, 1.4], "polish": [0.2, 0.9], "research": [0.0, 0.0]}
 	for s in staff_in(int(st.id)):
 		var grow: float = float(b.skill_growth)
-		var g: Array = growth.get(str(s.job), [1.0, 1.0])
+		var g: Array = growth.get(job_of(s), [1.0, 1.0])
 		s.design = float(s.design) + grow * g[0] * (1.0 - float(s.design) / 100.0) * rng.randf_range(0.7, 1.3)
 		s.tech = float(s.tech) + grow * g[1] * (1.0 - float(s.tech) / 100.0) * rng.randf_range(0.7, 1.3)
 
 	st.project = {}
 	st.awaiting = ""
+	if avg >= float(b.award_score):
+		_award("Critics' Choice", game)
 	_log("%s is out. Average review score %.1f." % [game.title, avg])
 	return {"game": game, "rp_gain": rp_gain}
 
@@ -981,6 +1270,8 @@ func _sales_tick() -> void:
 		g.revenue = float(g.revenue) + rev
 		g.week = k + 1
 		state.cash = float(state.cash) + rev
+		if float(g.units) >= float(db.balance.award_units):
+			_award("Hit", g)
 		state.fans = max(0.0, float(state.fans) + units * clamp((float(g.score) - 5.0) / 50.0, -0.05, 0.1))
 		for ip in state.ips:
 			if int(ip.id) == int(g.ip):
@@ -1005,6 +1296,9 @@ func from_save(text: String) -> String:
 	var version := int(data.get("version", 0))
 	if version == 1:
 		_migrate_v1(data)
+		version = 2
+	if version == 2:
+		_migrate_v2(data)
 	elif version != SAVE_VERSION:
 		return "That save comes from a different version of the game."
 	rng.seed = int(data.seed)
@@ -1032,6 +1326,23 @@ func _migrate_v1(data: Dictionary) -> void:
 	for s in data.staff:
 		s.studio = gid
 		s.job = "both"
+	data.version = 2
+
+
+## Slice 0.2 saves before rooms: furniture gets ids, studios get rooms, and
+## everyone is seated.
+func _migrate_v2(data: Dictionary) -> void:
+	state = data
+	for st in data.studios:
+		st.rooms = st.get("rooms", [])
+		for f in st.layout:
+			if not f.has("uid"):
+				f.uid = _next_id()
+	for p in data.staff:
+		p.desk = -1
+	for st in data.studios:
+		_seat_all(int(st.id))
+	data.awards = data.get("awards", [])
 	data.version = SAVE_VERSION
 
 

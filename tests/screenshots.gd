@@ -59,6 +59,53 @@ func _initialize() -> void:
 	press_prefix("Desk and chair")
 	main._on_floor_hovered(Vector3(0.0, 0, -1.6))
 	await shot("9_build_mode")
+	main._cancel_build()
+	# Rooms: a walled development room with awards and a poster, a research
+	# lab with walls, and an open design area.
+	var sim = main.sim
+	sim.state.cash = 500000.0
+	for spot in [[1.0, -2.8], [2.6, -2.8], [5.3, -3.0], [5.3, -1.0]]:
+		var e: String = sim.buy_furniture(office, "desk", spot[0], spot[1], 0)
+		if e != "":
+			printerr("desk: " + e)
+	for i in 4:
+		if sim.state.candidates.is_empty():
+			sim._refresh_candidates()
+		if not sim.state.candidates.is_empty():
+			sim.hire(int(sim.state.candidates[0].id), office)
+	for r in [["dev", [-6.9, -4.9, -2.6, 1.4]], ["research", [-0.25, -4.9, 3.75, -1.0]], ["design", [4.0, -4.9, 6.9, 0.5]]]:
+		var e2: String = sim.create_room(office, r[0], r[1])
+		if e2 != "":
+			printerr("room: " + e2)
+	for room in sim.studio(office).rooms:
+		if room.type != "design":
+			var e3: String = sim.build_walls(office, int(room.id))
+			if e3 != "":
+				printerr("walls: " + e3)
+	sim.state.awards.append({"name": "Critics' Choice: Star Lancer", "kind": "Critics' Choice", "game": "Star Lancer", "year": 1978})
+	sim.state.awards.append({"name": "Hit: Star Lancer", "kind": "Hit", "game": "Star Lancer", "year": 1978})
+	sim.state.awards.append({"name": "Hit: Neon Tide", "kind": "Hit", "game": "Neon Tide", "year": 1979})
+	for w in [["awards", -4.4, -4.8], ["poster", -6.8, -2.2], ["poster", 1.8, -4.8]]:
+		var snap: Array = sim.wall_snap(office, w[0], w[1], w[2])
+		if snap.is_empty():
+			printerr("no wall for " + w[0])
+			continue
+		var e4: String = sim.buy_furniture(office, w[0], snap[0], snap[1], snap[2])
+		if e4 != "":
+			printerr("wall item: " + e4)
+	var rooms: Array = sim.studio(office).rooms
+	var order := [int(rooms[0].id), int(rooms[1].id), int(rooms[1].id), int(rooms[2].id), int(rooms[2].id), int(rooms[0].id)]
+	var staff: Array = sim.staff_in(office)
+	for i in staff.size():
+		var e5: String = sim.seat_in_room(int(staff[i].id), order[i % order.size()])
+		if e5 != "":
+			printerr("seat: " + e5)
+	main.room_sel = int(rooms[1].id)
+	main.refresh()
+	await shot("10_rooms_build_mode")
+	press("Done building")
+	main.refresh()
+	await shot("11_rooms")
 	quit(0)
 
 

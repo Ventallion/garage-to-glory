@@ -43,6 +43,9 @@ var build_index := -1
 var build_rot := 0
 var build_hover := Vector3.INF
 var build_msg: Label
+var room_tool := ""            # room type being marked, or ""
+var room_corner := Vector3.INF # first corner of the room being marked
+var room_sel := -1             # id of the selected room, or -1
 var quality := "high"
 
 
@@ -202,7 +205,7 @@ func show_game_screen() -> void:
 	var st := sim.studio()
 	view.kind = st.kind
 	vp.add_child(view)
-	view.show_studio(st.kind, st.layout, sim.staff_in().size(), sim.state.computer)
+	view.show_studio(st.kind, st.layout, _occupied(), sim.state.computer, st.rooms, sim.state.awards)
 	view.set_quality(quality)
 	view.floor_hovered.connect(_on_floor_hovered)
 	view.floor_clicked.connect(_on_floor_clicked)
@@ -321,10 +324,29 @@ func _refresh_left() -> void:
 		job.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		for j in Simulation.JOBS.size():
 			job.add_item(Simulation.JOB_NAMES[Simulation.JOBS[j]], j)
-		job.selected = Simulation.JOBS.find(str(p.job))
-		job.tooltip_text = "Design & Tech splits time. A specialist puts all their time into one kind of work, with a bonus when it's their best skill. Polish fixes bugs as you go. Research earns research points every week."
+		var in_room := sim.room_of(p)
+		job.selected = Simulation.JOBS.find(sim.job_of(p))
+		if in_room.is_empty():
+			job.tooltip_text = "Design & Tech splits time. A specialist puts all their time into one kind of work, with a bonus when it's their best skill. Polish fixes bugs as you go. Research earns research points every week."
+		else:
+			job.disabled = true
+			job.tooltip_text = "Their desk is in the %s room, so the room sets the job. Seat them on the open floor to pick one yourself." % sim.db.room_type(in_room.type).name.to_lower()
 		job.item_selected.connect(func(j): _flash(sim.set_job(int(p.id), Simulation.JOBS[j])); refresh())
 		job_row.add_child(job)
+		if not st.rooms.is_empty():
+			var seat := OptionButton.new()
+			seat.tooltip_text = "Which room their desk is in. A desk in a room takes that room's job."
+			seat.add_item("Open floor (%d free)" % sim.free_desks_in(int(st.id), -1), -1)
+			seat.set_item_metadata(0, -1)
+			for room in st.rooms:
+				seat.add_item("%s (%d free)" % [sim.db.room_type(room.type).name, sim.free_desks_in(int(st.id), int(room.id))])
+				seat.set_item_metadata(seat.item_count - 1, int(room.id))
+				if not in_room.is_empty() and int(in_room.id) == int(room.id):
+					seat.selected = seat.item_count - 1
+			if in_room.is_empty():
+				seat.selected = 0
+			seat.item_selected.connect(func(i): _flash(sim.seat_in_room(int(p.id), int(seat.get_item_metadata(i)))); refresh())
+			job_row.add_child(seat)
 		for other in s.studios:
 			if int(other.id) == int(st.id):
 				continue
@@ -416,6 +438,7 @@ func _refresh_studio_bar() -> void:
 		b.pressed.connect(func():
 			sim.set_active_studio(int(st.id))
 			_cancel_build()
+			room_sel = -1
 			refresh())
 		studio_bar.add_child(b)
 	if not sim.has_office():
@@ -439,6 +462,7 @@ func _refresh_studio_bar() -> void:
 	bm.pressed.connect(func():
 		build_on = not build_on
 		_cancel_build()
+		room_sel = -1
 		refresh())
 	studio_bar.add_child(bm)
 
@@ -480,19 +504,85 @@ func _refresh_build_bar() -> void:
 	cancel.text = "Cancel (Esc)"
 	cancel.pressed.connect(func(): _cancel_build(); refresh())
 	build_bar.add_child(cancel)
+	_build_room_tools()
 	build_msg = Label.new()
 	build_msg.text = "Pick an item to buy, or click furniture in the room to move it. Computers come with each desk and upgrade by themselves."
+	if sim.studio().kind == "office":
+		build_msg.text += " Mark rooms to give desks a job; walls are optional and hold posters and awards."
 	build_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	build_msg.custom_minimum_size = Vector2(400, 0)
 	build_bar.add_child(build_msg)
 
 
+## The uids of the desks people sit at in the active studio.
+func _occupied() -> Array:
+	var out := []
+	for p in sim.staff_in():
+		out.append(int(p.get("desk", -1)))
+	return out
+
+
+func _build_room_tools() -> void:
+	var st := sim.studio()
+	if st.kind != "office":
+		return
+	var sep := Label.new()
+	sep.text = "  Rooms:"
+	build_bar.add_child(sep)
+	for t in sim.db.room_types:
+		var b := Button.new()
+		b.text = t.name
+		b.toggle_mode = true
+		b.button_pressed = room_tool == t.id
+		b.tooltip_text = "Mark a %s area: click one corner, then the other. Desks inside work on %s." % [t.name.to_lower(), Simulation.JOB_NAMES[str(t.job)].to_lower()]
+		b.pressed.connect(func():
+			_cancel_build()
+			room_tool = t.id
+			_build_note("Click one corner of the %s room, then the opposite corner." % t.name.to_lower())
+			refresh())
+		build_bar.add_child(b)
+	var room := sim.studio_room(int(st.id), room_sel)
+	if room.is_empty():
+		return
+	var kind := OptionButton.new()
+	for i in sim.db.room_types.size():
+		kind.add_item(sim.db.room_types[i].name, i)
+		if sim.db.room_types[i].id == room.type:
+			kind.selected = i
+	kind.tooltip_text = "Change what this room is for."
+	kind.item_selected.connect(func(i): _flash(sim.set_room_type(int(st.id), int(room.id), sim.db.room_types[i].id)); refresh())
+	build_bar.add_child(kind)
+	var walls := Button.new()
+	if room.walls:
+		walls.text = "Remove walls"
+		walls.pressed.connect(func(): _build_note(sim.remove_walls(int(st.id), int(room.id))); refresh())
+	else:
+		walls.text = "Build walls $%s" % sim.money(sim.wall_price(room))
+		walls.tooltip_text = "Walls look nice, and you can hang posters and an awards wall on them."
+		walls.disabled = float(sim.state.cash) < sim.wall_price(room)
+		walls.pressed.connect(func():
+			var err := sim.build_walls(int(st.id), int(room.id))
+			_build_note(err if err != "" else "Walls up. Hang posters or your awards on the back and left walls.")
+			refresh())
+	build_bar.add_child(walls)
+	var del := Button.new()
+	del.text = "Delete room"
+	del.pressed.connect(func():
+		var err := sim.delete_room(int(st.id), int(room.id))
+		if err == "":
+			room_sel = -1
+		_build_note(err if err != "" else "Room removed. Its desks are open floor again.")
+		refresh())
+	build_bar.add_child(del)
+
+
 func _refresh_view() -> void:
 	var st := sim.studio()
 	if view.kind != st.kind:
-		view.show_studio(st.kind, st.layout, sim.staff_in().size(), sim.state.computer)
+		view.show_studio(st.kind, st.layout, _occupied(), sim.state.computer, st.rooms, sim.state.awards)
 	else:
-		view.refresh_layout(st.layout, sim.staff_in().size(), sim.state.computer)
+		view.refresh_layout(st.layout, _occupied(), sim.state.computer, st.rooms, sim.state.awards)
+	view.set_overlay(build_on)
 	if build_index >= 0 and build_index < st.layout.size():
 		var f: Dictionary = st.layout[build_index]
 		view.set_selection(sim.footprint(f.item, float(f.x), float(f.z), int(f.rot)))
@@ -505,10 +595,33 @@ func _snap(v: float) -> float:
 
 
 func _on_floor_hovered(pos: Vector3) -> void:
-	if not build_on or build_item == "":
+	if not build_on:
+		return
+	if room_tool != "":
+		_show_room_ghost(Vector3(_snap(pos.x), 0, _snap(pos.z)))
+		return
+	if build_item == "":
 		return
 	build_hover = Vector3(_snap(pos.x), 0, _snap(pos.z))
+	_wall_fit()
 	_show_ghost()
+
+
+## Wall items (posters, the awards wall) jump onto the nearest wall.
+func _wall_fit() -> void:
+	if not sim.db.furniture_item(build_item).get("wall", false):
+		return
+	var w := sim.wall_snap(int(sim.state.active_studio), build_item, build_hover.x, build_hover.z)
+	if not w.is_empty():
+		build_hover = Vector3(float(w[0]), 0, float(w[1]))
+		build_rot = int(w[2])
+
+
+func _show_room_ghost(corner: Vector3) -> void:
+	if room_corner == Vector3.INF:
+		view.set_room_ghost([corner.x - 0.1, corner.z - 0.1, corner.x + 0.1, corner.z + 0.1], Color(str(sim.db.room_type(room_tool).color)))
+		return
+	view.set_room_ghost([min(room_corner.x, corner.x), min(room_corner.z, corner.z), max(room_corner.x, corner.x), max(room_corner.z, corner.z)], Color(str(sim.db.room_type(room_tool).color)))
 
 
 func _show_ghost() -> void:
@@ -527,9 +640,31 @@ func _on_floor_clicked(pos: Vector3, _button: int) -> void:
 	var sid := int(sim.state.active_studio)
 	var x := _snap(pos.x)
 	var z := _snap(pos.z)
+	if room_tool != "":
+		if room_corner == Vector3.INF:
+			room_corner = Vector3(x, 0, z)
+			_build_note("Now click the opposite corner.")
+			return
+		var err_r := sim.create_room(sid, room_tool, [room_corner.x, room_corner.z, x, z])
+		if err_r != "":
+			_build_note(err_r)
+			room_corner = Vector3.INF
+			return
+		room_sel = int(sim.studio().rooms[-1].id)
+		_cancel_build()
+		refresh()
+		_build_note("Room marked. Desks inside now work on %s. Add walls if you like." % Simulation.JOB_NAMES[str(sim.db.room_type(sim.studio_room(sid, room_sel).type).job)].to_lower())
+		return
 	if build_item == "":
 		# Pick up whatever is under the cursor to move it.
 		var idx := sim.furniture_at(sid, pos.x, pos.z)
+		var under := sim.room_at(sid, pos.x, pos.z)
+		if idx < 0:
+			room_sel = -1 if under.is_empty() else int(under.id)
+			refresh()
+			if room_sel >= 0:
+				_build_note("The %s room. Change its type, build walls or delete it." % sim.db.room_type(under.type).name.to_lower())
+			return
 		if idx >= 0:
 			build_index = idx
 			build_item = sim.studio().layout[idx].item
@@ -540,6 +675,11 @@ func _on_floor_clicked(pos: Vector3, _button: int) -> void:
 			_show_ghost()
 		return
 	var err := ""
+	if sim.db.furniture_item(build_item).get("wall", false):
+		build_hover = Vector3(x, 0, z)
+		_wall_fit()
+		x = build_hover.x
+		z = build_hover.z
 	if build_index >= 0:
 		err = sim.move_furniture(sid, build_index, x, z, build_rot)
 	else:
@@ -561,8 +701,11 @@ func _cancel_build() -> void:
 	build_index = -1
 	build_rot = 0
 	build_hover = Vector3.INF
+	room_tool = ""
+	room_corner = Vector3.INF
 	if view != null:
 		view.set_ghost("", Vector3.ZERO, 0, true)
+		view.set_room_ghost([], Color.WHITE)
 		view.set_selection([])
 
 

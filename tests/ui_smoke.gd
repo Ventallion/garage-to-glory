@@ -71,6 +71,29 @@ func _initialize() -> void:
 	await process_frame
 	var moved: Dictionary = main.sim.studio().layout[-1]
 	expect(is_equal_approx(float(moved.z), -1.0), "desk moved")
+	# Rooms: mark a research lab around that desk, seat the founder there,
+	# put walls up and hang a poster on them.
+	press("Research lab")
+	main._on_floor_hovered(Vector3(0.5, 0, -2.75))
+	main._on_floor_clicked(Vector3(0.5, 0, -2.75), MOUSE_BUTTON_LEFT)
+	main._on_floor_hovered(Vector3(3.75, 0, 0.75))
+	main._on_floor_clicked(Vector3(3.75, 0, 0.75), MOUSE_BUTTON_LEFT)
+	await process_frame
+	expect(main.sim.studio().rooms.size() == 1, "room marked")
+	var seat := find_seat_option(main)
+	expect(seat != null, "room seat menu shown")
+	seat.item_selected.emit(1)
+	await process_frame
+	var founder: Dictionary = main.sim.state.staff[0]
+	expect(main.sim.job_of(founder) == "research", "founder works on research in the lab")
+	press_prefix("Build walls")
+	await process_frame
+	expect(main.sim.studio().rooms[0].walls, "walls built")
+	press_prefix("Poster")
+	main._on_floor_hovered(Vector3(1.0, 0, -2.4))
+	main._on_floor_clicked(Vector3(1.0, 0, -2.4), MOUSE_BUTTON_LEFT)
+	await process_frame
+	expect(main.sim.studio().layout[-1].item == "poster", "poster hung on the room wall")
 	press("Done building")
 	await process_frame
 	main.set_quality("medium")
@@ -101,6 +124,16 @@ func find_option(node: Node) -> OptionButton:
 		if c is OptionButton and c.get_item_text(0) == "Design & Tech":
 			return c
 		var found := find_option(c)
+		if found != null:
+			return found
+	return null
+
+
+func find_seat_option(node: Node) -> OptionButton:
+	for c in node.get_children():
+		if c is OptionButton and c.get_item_text(0).begins_with("Open floor"):
+			return c
+		var found := find_seat_option(c)
 		if found != null:
 			return found
 	return null

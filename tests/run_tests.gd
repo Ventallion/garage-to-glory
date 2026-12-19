@@ -28,6 +28,10 @@ func _init() -> void:
 		"test_desks_limit_hiring",
 		"test_computers_upgrade_by_era",
 		"test_v1_save_migrates",
+		"test_rooms_set_jobs",
+		"test_walls_and_doors",
+		"test_wall_items_need_a_wall",
+		"test_awards",
 	]
 	for t in tests:
 		var before := failures
@@ -322,3 +326,80 @@ func test_v1_save_migrates() -> void:
 	check(sim2.state.studios.size() == 1, "one garage")
 	check(int(sim2.state.staff[0].studio) == int(sim2.state.studios[0].id), "staff placed in the garage")
 	check(sim2.state.staff[0].job == "both", "staff on Design & Tech")
+
+
+## An office with the founder and a hire, and money to build.
+func office_sim() -> Simulation:
+	var sim := make_sim()
+	sim.state.cash = 1000000.0
+	sim.state.fans = 100000.0
+	sim.open_office()
+	var oid := int(sim.state.studios[1].id)
+	sim.set_active_studio(oid)
+	sim.move_staff(int(sim.state.staff[0].id), oid)
+	sim.hire(int(sim.state.candidates[0].id), oid)
+	return sim
+
+
+func test_rooms_set_jobs() -> void:
+	var sim := office_sim()
+	var oid := int(sim.state.active_studio)
+	check(sim.create_room(int(sim.state.studios[0].id), "design", [-3, -2, 0, 1]) != "", "no rooms in the garage")
+	check(sim.create_room(oid, "design", [-6.9, -4.9, -2.4, 1.6]) == "", "mark a design room around the two desks")
+	check(sim.create_room(oid, "programming", [-3.0, -4.9, 1.0, 0.0]) != "", "rooms can't overlap")
+	check(sim.create_room(oid, "qa", [2.0, 2.0, 3.0, 3.0]) != "", "too small")
+	check(sim.create_room(oid, "programming", [-2.0, -4.9, 3.0, 1.6]) == "", "mark a programming room")
+	var founder: Dictionary = sim.state.staff[0]
+	check(sim.job_of(founder) == "design", "a desk in the design room makes a designer")
+	check(sim.set_job(int(founder.id), "tech") != "", "the room sets the job, not the menu")
+	check(sim.buy_furniture(oid, "desk", 0.5, -2.6, 0) == "", "buy a desk in the programming room")
+	var prog: Dictionary = sim.state.studios[1].rooms[1]
+	check(sim.free_desks_in(oid, int(prog.id)) == 1, "one free desk in programming")
+	check(sim.seat_in_room(int(founder.id), int(prog.id)) == "", "seat the founder in programming")
+	check(sim.job_of(founder) == "tech", "now a programmer")
+	check(sim.seat_in_room(int(founder.id), -1) != "", "no free desk on the open floor")
+	check(sim.delete_room(oid, int(prog.id)) == "", "delete the room")
+	check(sim.job_of(founder) == str(founder.job), "back to their own job on the open floor")
+
+
+func test_walls_and_doors() -> void:
+	var sim := office_sim()
+	var oid := int(sim.state.active_studio)
+	sim.create_room(oid, "design", [-6.9, -4.9, -2.4, 1.6])
+	var room: Dictionary = sim.state.studios[1].rooms[0]
+	var cash: float = sim.state.cash
+	check(sim.build_walls(oid, int(room.id)) == "", "build walls")
+	check(sim.state.cash < cash, "walls cost money")
+	check(sim.placement_error(oid, "shelves", -2.4, -1.0, 0) != "", "nothing can straddle a wall")
+	var door := sim.door_rect(room)
+	check(sim.placement_error(oid, "plant", (door[0] + door[2]) / 2.0, door[1] + 0.25, 0) != "", "the door stays clear")
+	check(sim.placement_error(oid, "plant", -6.0, 1.0, 0) == "", "inside the room is fine")
+	check(sim.remove_walls(oid, int(room.id)) == "", "walls come down")
+
+
+func test_wall_items_need_a_wall() -> void:
+	var sim := office_sim()
+	var oid := int(sim.state.active_studio)
+	check(sim.placement_error(oid, "poster", 2.0, 0.0, 0) != "", "a poster can't float mid-room")
+	var snap := sim.wall_snap(oid, "poster", 2.0, -4.5)
+	check(snap.size() == 3 and int(snap[2]) == 0, "snaps to the back wall")
+	check(sim.buy_furniture(oid, "poster", snap[0], snap[1], snap[2]) == "", "hang a poster on the back wall")
+	var left := sim.wall_snap(oid, "awards", -6.5, 3.0)
+	check(left.size() == 3 and int(left[2]) == 3, "awards wall snaps to the left wall")
+	sim.create_room(oid, "research", [1.0, -1.0, 5.0, 3.0])
+	var room: Dictionary = sim.state.studios[1].rooms[0]
+	check(sim.wall_snap(oid, "poster", 3.0, -0.8).is_empty(), "no wall to hang on before walls are built")
+	sim.build_walls(oid, int(room.id))
+	var inside := sim.wall_snap(oid, "poster", 3.0, -0.8)
+	check(inside.size() == 3, "a walled room's wall takes posters")
+	check(sim.buy_furniture(oid, "poster", inside[0], inside[1], inside[2]) == "", "hang it in the room")
+	check(sim.remove_walls(oid, int(room.id)) != "", "can't take down walls with posters on them")
+
+
+func test_awards() -> void:
+	var sim := make_sim()
+	var game := {"title": "Star Lancer"}
+	sim._award("Critics' Choice", game)
+	sim._award("Critics' Choice", game)
+	check(sim.state.awards.size() == 1, "an award is won once")
+	check(sim.state.awards[0].game == "Star Lancer", "award names the game")
