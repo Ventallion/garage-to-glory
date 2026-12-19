@@ -132,6 +132,100 @@ static func icon(name: String) -> ImageTexture:
 	return svg_texture(ICONS[name])
 
 
+## Small glyphs for chips and buttons, drawn in one colour (COLOR is replaced).
+const GLYPHS := {
+	"fans": '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"><path fill="COLOR" d="M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z"/></svg>',
+	"research": '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"><path fill="COLOR" d="M9 2h6v2h-1v5l6 10c.6 1.2-.2 3-1.6 3H5.6C4.2 22 3.4 20.2 4 19l6-10V4H9z"/></svg>',
+	"calendar": '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3" fill="COLOR"/><rect x="6" y="10" width="12" height="2" fill="#fbf6ee"/><rect x="7" y="2" width="2.4" height="5" rx="1" fill="COLOR"/><rect x="14.6" y="2" width="2.4" height="5" rx="1" fill="COLOR"/></svg>',
+	"pause": '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><rect x="5" y="4" width="5" height="16" rx="1.5" fill="COLOR"/><rect x="14" y="4" width="5" height="16" rx="1.5" fill="COLOR"/></svg>',
+	"play1": '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="COLOR"/></svg>',
+	"play2": '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="16" viewBox="0 0 33 24"><path d="M3 4l13 8-13 8zM16 4l13 8-13 8z" fill="COLOR"/></svg>',
+	"play3": '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="16" viewBox="0 0 42 24"><path d="M2 4l12 8-12 8zM14 4l12 8-12 8zM26 4l12 8-12 8z" fill="COLOR"/></svg>',
+	"close": '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" stroke="COLOR" stroke-width="3.4" stroke-linecap="round"/></svg>',
+	"star": '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><path fill="COLOR" d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>',
+	"coin": '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="COLOR"/><path d="M14.8 8.6c-.6-.8-1.6-1.2-2.8-1.2-1.6 0-2.8.8-2.8 2.1 0 3 5.8 1.6 5.8 4.6 0 1.4-1.3 2.3-3 2.3-1.3 0-2.4-.5-3-1.4M12 5.6v12.8" stroke="#fbf6ee" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
+}
+static var _glyph_cache := {}
+
+
+static func glyph(name: String, color: Color, scale := 1.0) -> ImageTexture:
+	var key := "%s/%s/%s" % [name, color.to_html(false), scale]
+	if not _glyph_cache.has(key):
+		_glyph_cache[key] = svg_texture(GLYPHS[name].replace("COLOR", "#" + color.to_html(false)), scale)
+	return _glyph_cache[key]
+
+
+## A menu icon on a small coloured disc, for card headers.
+static func badge(name: String, color: Color) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", box(color, 999, Vector2(7, 7)))
+	var t := TextureRect.new()
+	t.texture = svg_texture(ICONS[name], 0.8)
+	t.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	p.add_child(t)
+	return p
+
+
+## A round "x" close button.
+static func close_button() -> Button:
+	var b := Button.new()
+	b.icon = glyph("close", MUTED)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.custom_minimum_size = Vector2(34, 34)
+	b.tooltip_text = "Close"
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_stylebox_override("normal", box(SOFT, 999, Vector2(8, 8)))
+	b.add_theme_stylebox_override("hover", box(LINE, 999, Vector2(8, 8)))
+	b.add_theme_stylebox_override("pressed", box(LINE, 999, Vector2(8, 8)))
+	return b
+
+
+## A card header: icon badge, title and an optional close button.
+static func header(title: String, icon_name: String, color: Color, on_close: Callable = Callable()) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	if icon_name != "":
+		var b := badge(icon_name, color)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(b)
+	var l := Label.new()
+	l.text = title
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", 21)
+	l.add_theme_font_override("font", font("Bold"))
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(l)
+	if on_close.is_valid():
+		var x := close_button()
+		x.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		x.pressed.connect(on_close)
+		row.add_child(x)
+	return row
+
+
+## A small grey caps label that sits above a field.
+static func field_label(text: String) -> Label:
+	var l := Label.new()
+	l.text = text.to_upper()
+	l.add_theme_font_size_override("font_size", 11)
+	l.add_theme_font_override("font", font("SemiBold"))
+	l.add_theme_color_override("font_color", MUTED)
+	return l
+
+
+## A row of five stars, the first n filled.
+static func stars(n: int, color := GOLD) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 1)
+	for i in 5:
+		var t := TextureRect.new()
+		t.texture = glyph("star", color if i < n else LINE)
+		t.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+		row.add_child(t)
+	return row
+
+
 ## A round, coloured icon button for the corner menu.
 static func round_button(name: String, color: Color) -> Button:
 	var b := Button.new()

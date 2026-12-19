@@ -42,6 +42,9 @@ func _initialize() -> void:
 	press("Continue")
 	for i in 12:
 		main.sim.advance_week()
+	main.side_tab = ""
+	main.refresh()
+	await shot("7a_on_sale")
 	main.open_panel("games")
 	await shot("7_selling")
 	main.open_panel("research")
