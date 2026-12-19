@@ -10,11 +10,17 @@ var outlets: Array = []
 var research: Array = []
 var balance: Dictionary = {}
 var cpi: Dictionary = {}
+var rooms: Dictionary = {}
+var furniture: Array = []
+var computers: Array = []
+var room_types: Array = []
+var studio_rules: Dictionary = {}
 
 var _topic_by_id := {}
 var _genre_by_id := {}
 var _platform_by_id := {}
 var _research_by_id := {}
+var _furniture_by_id := {}
 
 
 func load_dir(dir: String) -> bool:
@@ -26,6 +32,7 @@ func load_dir(dir: String) -> bool:
 		"research": dir.path_join("research.json"),
 		"balance": dir.path_join("balance.json"),
 		"cpi": dir.path_join("cpi_us.json"),
+		"studios": dir.path_join("studios.json"),
 	}
 	var data := {}
 	for key in files:
@@ -40,6 +47,11 @@ func load_dir(dir: String) -> bool:
 	research = data.research.research
 	balance = data.balance
 	cpi = data.cpi.annual_average
+	rooms = data.studios.rooms
+	furniture = data.studios.furniture
+	computers = data.studios.computers
+	room_types = data.studios.room_types
+	studio_rules = data.studios
 	_index()
 	return true
 
@@ -53,6 +65,8 @@ func _index() -> void:
 		_platform_by_id[p.id] = p
 	for r in research:
 		_research_by_id[r.id] = r
+	for f in furniture:
+		_furniture_by_id[f.id] = f
 
 
 func topic(id: String) -> Dictionary:
@@ -93,3 +107,23 @@ func _read_json(path: String) -> Variant:
 		push_error("Bad JSON in %s line %d: %s" % [path, json.get_error_line(), json.get_error_message()])
 		return null
 	return json.data
+
+
+func furniture_item(id: String) -> Dictionary:
+	return _furniture_by_id.get(id, {})
+
+
+## The computer every desk has in a given year: computers upgrade by themselves.
+func computer_for(year: int) -> Dictionary:
+	var out: Dictionary = computers[0]
+	for c in computers:
+		if year >= int(c.from):
+			out = c
+	return out
+
+
+func room_type(id: String) -> Dictionary:
+	for r in room_types:
+		if r.id == id:
+			return r
+	return {}

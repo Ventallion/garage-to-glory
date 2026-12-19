@@ -1,0 +1,289 @@
+{
+ "_notes": "Rooms, furniture and computers for slice 0.2. Money is in 1972 dollars, scaled by the CPI table when charged. Prices, rent, unlock bars and output bonuses are starting guesses for the bot playtests to tune. Furniture sizes are footprints in metres (w along x, d along z, before rotation). Computer eras follow real history: home micros from 1977 (Apple II, TRS-80, Commodore PET; computerhistory.org/timeline/1977), the IBM PC in 1981, LCD monitors outselling CRTs from Q3 2004 (DisplaySearch via tvtechnology.com). The game uses generic names, not brands. Rooms: the player marks areas in the office; a desk inside a room takes the room's job. Walls are optional and cost per metre; wall items (posters, the awards wall) hang on the office's back or left wall or on a walled room's back or left wall.",
+ "rooms": {
+  "garage": {
+   "name": "Garage",
+   "max_desks": 3,
+   "rent_month": 0,
+   "bounds": [
+    -3.9,
+    -2.9,
+    3.9,
+    2.9
+   ],
+   "blocked": [
+    [
+     -4.0,
+     -3.0,
+     -3.1,
+     -0.5
+    ],
+    [
+     -3.1,
+     -2.3,
+     -2.6,
+     -1.7
+    ],
+    [
+     -2.5,
+     -3.0,
+     -0.5,
+     -2.3
+    ],
+    [
+     0.6,
+     -3.0,
+     3.9,
+     -2.5
+    ],
+    [
+     2.9,
+     -1.7,
+     3.9,
+     -0.5
+    ],
+    [
+     2.9,
+     1.9,
+     3.9,
+     2.9
+    ],
+    [
+     -4.0,
+     2.3,
+     -3.5,
+     3.0
+    ]
+   ],
+   "start_layout": [
+    {
+     "item": "desk",
+     "x": -1.9,
+     "z": -0.95,
+     "rot": 0
+    },
+    {
+     "item": "desk",
+     "x": -1.9,
+     "z": 1.25,
+     "rot": 0
+    },
+    {
+     "item": "desk",
+     "x": 1.0,
+     "z": 1.15,
+     "rot": 0
+    },
+    {
+     "item": "armchair",
+     "x": -3.2,
+     "z": 1.85,
+     "rot": 0
+    },
+    {
+     "item": "plant",
+     "x": -3.6,
+     "z": 0.75,
+     "rot": 0
+    },
+    {
+     "item": "fridge",
+     "x": 0.1,
+     "z": -2.55,
+     "rot": 0
+    }
+   ]
+  },
+  "office": {
+   "name": "Office",
+   "max_desks": 12,
+   "rent_month": 700,
+   "lease_fee": 4000,
+   "unlock_cash": 60000,
+   "unlock_fans": 8000,
+   "bounds": [
+    -6.9,
+    -4.9,
+    6.9,
+    4.9
+   ],
+   "blocked": [],
+   "start_layout": [
+    {
+     "item": "desk",
+     "x": -4.6,
+     "z": -2.6,
+     "rot": 0
+    },
+    {
+     "item": "desk",
+     "x": -4.6,
+     "z": -0.4,
+     "rot": 0
+    },
+    {
+     "item": "plant",
+     "x": -6.5,
+     "z": -4.5,
+     "rot": 0
+    },
+    {
+     "item": "whiteboard",
+     "x": -1.5,
+     "z": -4.7,
+     "rot": 0
+    }
+   ]
+  }
+ },
+ "furniture": [
+  {
+   "id": "desk",
+   "name": "Desk and chair",
+   "cost": 150,
+   "w": 1.5,
+   "d": 1.5,
+   "seat": true,
+   "sell_back": 0.5
+  },
+  {
+   "id": "plant",
+   "name": "Potted plant",
+   "cost": 15,
+   "w": 0.5,
+   "d": 0.5,
+   "sell_back": 0.5
+  },
+  {
+   "id": "armchair",
+   "name": "Armchair",
+   "cost": 120,
+   "w": 0.9,
+   "d": 0.9,
+   "sell_back": 0.5
+  },
+  {
+   "id": "shelves",
+   "name": "Steel shelves",
+   "cost": 60,
+   "w": 1.1,
+   "d": 0.5,
+   "sell_back": 0.5
+  },
+  {
+   "id": "fridge",
+   "name": "Fridge",
+   "cost": 200,
+   "w": 0.75,
+   "d": 0.75,
+   "sell_back": 0.5
+  },
+  {
+   "id": "whiteboard",
+   "name": "Whiteboard",
+   "cost": 40,
+   "w": 1.6,
+   "d": 0.4,
+   "sell_back": 0.5
+  },
+  {
+   "id": "arcade",
+   "name": "Arcade cabinet",
+   "cost": 900,
+   "w": 0.8,
+   "d": 0.8,
+   "sell_back": 0.5
+  },
+  {
+   "id": "poster",
+   "name": "Poster",
+   "cost": 10,
+   "w": 0.8,
+   "d": 0.1,
+   "wall": true,
+   "sell_back": 0.5
+  },
+  {
+   "id": "awards",
+   "name": "Awards wall",
+   "cost": 60,
+   "w": 1.6,
+   "d": 0.1,
+   "wall": true,
+   "sell_back": 0.5
+  }
+ ],
+ "computers": [
+  {
+   "from": 1972,
+   "name": "Terminal on a TV set",
+   "output": 1.0,
+   "cost": 0
+  },
+  {
+   "from": 1977,
+   "name": "Home micro",
+   "output": 1.05,
+   "cost": 450
+  },
+  {
+   "from": 1981,
+   "name": "Beige PC",
+   "output": 1.1,
+   "cost": 900
+  },
+  {
+   "from": 1990,
+   "name": "Tower PC with colour CRT",
+   "output": 1.15,
+   "cost": 700
+  },
+  {
+   "from": 2004,
+   "name": "Flat-screen PC",
+   "output": 1.2,
+   "cost": 450
+  },
+  {
+   "from": 2013,
+   "name": "Dual-monitor workstation",
+   "output": 1.25,
+   "cost": 500
+  }
+ ],
+ "room_types": [
+  {
+   "id": "dev",
+   "name": "Development",
+   "job": "both",
+   "color": "e8c27a"
+  },
+  {
+   "id": "design",
+   "name": "Design",
+   "job": "design",
+   "color": "7fc8a9"
+  },
+  {
+   "id": "programming",
+   "name": "Programming",
+   "job": "tech",
+   "color": "7fa6d9"
+  },
+  {
+   "id": "qa",
+   "name": "QA",
+   "job": "polish",
+   "color": "d99a7f"
+  },
+  {
+   "id": "research",
+   "name": "Research lab",
+   "job": "research",
+   "color": "b59ad9"
+  }
+ ],
+ "wall_cost_per_m": 40,
+ "room_min_size": 2.5,
+ "door_width": 1.0
+}
