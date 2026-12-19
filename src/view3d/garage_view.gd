@@ -344,10 +344,10 @@ func _build_environment() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("161b24")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("8ea3c8")
+	env.ambient_light_color = Color("b4bccb")
 	env.ambient_light_energy = 0.45
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.0
+	env.tonemap_exposure = 1.45
 	# Ambient occlusion only on the Forward+ renderer: on Compatibility (OpenGL)
 	# it showed visible grain in tests.
 	var fplus := RenderingServer.get_current_rendering_method() == "forward_plus"
@@ -366,7 +366,7 @@ func _build_environment() -> void:
 	env.ssr_enabled = fplus
 	env.ssr_max_steps = 48
 	if fplus:
-		env.ambient_light_energy = 0.42
+		env.ambient_light_energy = 0.9
 	env.glow_enabled = true
 	env.glow_intensity = 0.6
 	env.glow_bloom = 0.05
@@ -382,11 +382,20 @@ func _build_environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-42, 35, 0)
 	sun.light_color = Color("ffd8a8")
-	sun.light_energy = 0.75
+	sun.light_energy = 1.05
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.0
 	sun.directional_shadow_max_distance = 30.0
 	add_child(sun)
+
+	# Soft shadowless fill from the camera side, so nothing sinks into darkness.
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-35, -135, 0)
+	fill.light_color = Color("dfe6f2")
+	fill.light_energy = 0.35
+	fill.light_specular = 0.1
+	fill.shadow_enabled = false
+	add_child(fill)
 
 
 func _build_room() -> void:
@@ -447,8 +456,8 @@ func _build_room() -> void:
 	var lamp := OmniLight3D.new()
 	lamp.position = Vector3(0.9, 1.85, -0.3)
 	lamp.light_color = Color("ffcf8a")
-	lamp.light_energy = 1.4
-	lamp.omni_range = 4.5
+	lamp.light_energy = 2.2
+	lamp.omni_range = 6.0
 	lamp.omni_attenuation = 1.4
 	add_child(lamp)
 
