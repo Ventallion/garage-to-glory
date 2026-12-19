@@ -32,10 +32,27 @@ func _initialize() -> void:
 	expect(main.center_key.begins_with("plan"), "back to planning")
 	# Corner menus: each opens its card.
 	for tab in ["games", "research", "money", "news"]:
-		main._on_menu(tab)
+		main.open_panel(tab)
 		await process_frame
 		expect(main.side_card.visible and main.side_tab == tab, tab + " card opens")
-	main._on_menu("team")
+	# Each round button opens its bigger menu of ready and planned features.
+	for m in main.MENUS:
+		main._on_menu(m[0])
+		await process_frame
+		expect(main.hub_card.visible and main.hub_tab == m[0], m[0] + " menu opens")
+		expect(main.menus_data.get(m[0], []).size() >= 5, m[0] + " menu lists its features")
+	main._on_menu("news")
+	await process_frame
+	expect(not main.hub_card.visible, "pressing again closes the menu")
+	main._on_menu("money")
+	main._open_item("panel:money")
+	await process_frame
+	expect(main.side_tab == "money" and not main.hub_card.visible, "a ready item opens its panel")
+	main._open_item("build:furniture")
+	await process_frame
+	expect(main.build_on and main.catalog_tab == "furniture", "a build item opens build mode")
+	main._set_build(false)
+	main.open_panel("team")
 	await process_frame
 	press("Hire someone")
 	await process_frame
@@ -62,7 +79,7 @@ func _initialize() -> void:
 	press_prefix("Office")
 	await process_frame
 	# Build mode: buy a desk and place it on free floor.
-	main._on_menu("build")
+	main.open_panel("build")
 	await process_frame
 	expect(main.catalog_card.visible and not main.project_card.visible, "build mode shows the catalog")
 	var desks: int = main.sim.capacity()
@@ -90,7 +107,7 @@ func _initialize() -> void:
 	expect(main.sim.studio().rooms.size() == 1, "room marked")
 	press("Done building")
 	await process_frame
-	main._on_menu("team")
+	main.open_panel("team")
 	await process_frame
 	var seat := find_seat_option(main)
 	expect(seat != null, "room seat menu shown")
@@ -98,7 +115,7 @@ func _initialize() -> void:
 	await process_frame
 	var founder: Dictionary = main.sim.state.staff[0]
 	expect(main.sim.job_of(founder) == "research", "founder works on research in the lab")
-	main._on_menu("build")
+	main.open_panel("build")
 	await process_frame
 	main._on_floor_clicked(Vector3(1.0, 0, 0.0), MOUSE_BUTTON_LEFT)
 	await process_frame

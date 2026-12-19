@@ -2,7 +2,7 @@
 
 A game studio tycoon for PC and Steam. You start in a garage in 1972 and build a studio, and later a franchise and media empire, up to 2026.
 
-This is **slice 0.2**: the core loop over a full-screen 3D view of your studio, with corner menus in a soft, clean style. You plan a game, build it in three phases, get it reviewed, watch it sell, and do it again. You give each person a job, lease an office when you can afford it, keep the garage running as a second team, and arrange both rooms in build mode.
+This is **slice 0.2**: the core loop over a full-screen 3D view of your studio, with corner menus in a soft, clean style. You plan a game, build it in three phases, get it reviewed, watch it sell, and do it again. You give each person a job, lease an office when you can afford it, keep the garage running as a second team, and arrange both rooms in build mode. Each corner button opens a bigger menu listing every feature planned for it, marked Ready, Planned or Idea; that list lives in `data/menus.json`.
 
 ## Open it in Godot
 

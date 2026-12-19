@@ -1,0 +1,75 @@
+{
+  "_notes": "What each corner menu holds. status: ready (in the game now), planned (requested or decided, from the design docs), idea (Claude's suggestion, needs the user's OK). open: what a ready item does: panel:<side panel>, build:<catalog tab>, project (the current-game card). Edit freely: the game reads this file.",
+  "menus": {
+    "build": [
+      {"name": "Furniture", "blurb": "Desks, chairs, plants and shelves. Place, turn, move and sell.", "status": "ready", "open": "build:furniture"},
+      {"name": "Decor", "blurb": "Posters and the awards wall, hung on walls.", "status": "ready", "open": "build:decor"},
+      {"name": "Rooms and walls", "blurb": "Mark room areas by job; walls are optional.", "status": "ready", "open": "build:rooms"},
+      {"name": "Buy lots", "blurb": "Buy the empty plots next door on the map to grow.", "status": "planned"},
+      {"name": "Bigger premises", "blurb": "From office to a full campus.", "status": "planned"},
+      {"name": "Media studio buildings", "blurb": "Manga, anime and film studios on their own lots.", "status": "planned"},
+      {"name": "Art and sound rooms", "blurb": "Once artists and sound staff exist.", "status": "planned"},
+      {"name": "Room templates", "blurb": "Drop a ready-made room in one click.", "status": "idea"}
+    ],
+    "team": [
+      {"name": "Staff and jobs", "blurb": "Who works where, their job and skills. Hire here too.", "status": "ready", "open": "panel:team"},
+      {"name": "Character creation", "blurb": "Make your founder and staff look your way.", "status": "planned"},
+      {"name": "Company name and logo", "blurb": "Name your studio and design its logo.", "status": "planned"},
+      {"name": "Skills and training", "blurb": "Grow staff skills and send them to train.", "status": "planned"},
+      {"name": "Perks", "blurb": "Perks staff earn or you give them.", "status": "planned"},
+      {"name": "Legendary devs", "blurb": "Famous parody developers you can hire.", "status": "planned"},
+      {"name": "Mood, crunch and burnout", "blurb": "The morale slice: staff can tire and quit.", "status": "planned"},
+      {"name": "Division heads", "blurb": "Bosses who run a studio for you late game.", "status": "idea"}
+    ],
+    "games": [
+      {"name": "Current game", "blurb": "Plan, develop, polish and release.", "status": "ready", "open": "project"},
+      {"name": "Released games", "blurb": "Scores, sales and awards so far.", "status": "ready", "open": "panel:games"},
+      {"name": "Sequels and franchises", "blurb": "Follow up a hit and build a series.", "status": "planned"},
+      {"name": "Porting", "blurb": "Bring a game to other consoles.", "status": "planned"},
+      {"name": "Dev kits", "blurb": "Buy a kit before you can make games for a console.", "status": "planned"},
+      {"name": "Arcade machines", "blurb": "Make cabinets for the arcade era.", "status": "planned"},
+      {"name": "Copy protection", "blurb": "Fight piracy, at a cost.", "status": "planned"},
+      {"name": "Publisher deals", "blurb": "Contracts with a publisher, or publish others.", "status": "idea"},
+      {"name": "Re-releases", "blurb": "Add-ons, game of the year editions, remasters.", "status": "idea"}
+    ],
+    "research": [
+      {"name": "Research projects", "blurb": "Topics, genres, sizes, tools and marketing.", "status": "ready", "open": "panel:research"},
+      {"name": "Game tech", "blurb": "Engines, graphics, sound and online, era by era.", "status": "planned"},
+      {"name": "Custom engines", "blurb": "Build your own engine from what you research.", "status": "planned"},
+      {"name": "Your own console", "blurb": "Research consoles, then build and sell one.", "status": "planned"},
+      {"name": "Craft know-how", "blurb": "Design skill earned by shipping, kept by staff.", "status": "idea"},
+      {"name": "Media tech", "blurb": "Cels, digital ink, 3D animation, motion capture.", "status": "idea"},
+      {"name": "Bets and fads", "blurb": "Some techs are fads; back the right ones.", "status": "idea"},
+      {"name": "License your engine", "blurb": "Rent your engine to rival studios.", "status": "idea"}
+    ],
+    "media": [
+      {"name": "Your IPs", "blurb": "Each hit becomes an IP: reach, fan love, fatigue.", "status": "planned"},
+      {"name": "License out", "blurb": "Sell the rights for a fee and royalty.", "status": "planned"},
+      {"name": "Co-produce", "blurb": "Share a budget and the profits.", "status": "planned"},
+      {"name": "Manga imprint", "blurb": "First media studio: serialised chapters, reader polls.", "status": "planned"},
+      {"name": "Anime studio", "blurb": "Weekly episodes, seasons and renewals.", "status": "planned"},
+      {"name": "Film studio", "blurb": "One big launch, then home video and streaming.", "status": "planned"},
+      {"name": "Licensing desk", "blurb": "Toys, cards, clothing and music.", "status": "planned"},
+      {"name": "Streaming service", "blurb": "Your own catalogue with monthly subscribers.", "status": "idea"}
+    ],
+    "money": [
+      {"name": "Finances", "blurb": "Cash and what goes out each month.", "status": "ready", "open": "panel:money"},
+      {"name": "Marketing", "blurb": "Picked at release once researched.", "status": "ready", "open": "panel:research"},
+      {"name": "Bank loans", "blurb": "Borrow to grow, pay it back with interest.", "status": "planned"},
+      {"name": "Retire, sell or go public", "blurb": "Cash out any time for a legacy score.", "status": "planned"},
+      {"name": "Licence income", "blurb": "Fees and royalties from engines and IPs.", "status": "planned"}
+    ],
+    "news": [
+      {"name": "News", "blurb": "Everything that happened, newest first.", "status": "ready", "open": "panel:news"},
+      {"name": "Turning points", "blurb": "Every five years or so a choice reshapes the run.", "status": "planned"},
+      {"name": "Rival studios", "blurb": "Parody-named rivals who release games too.", "status": "planned"},
+      {"name": "Awards show", "blurb": "A yearly show; trophies go on your awards wall.", "status": "planned"},
+      {"name": "Conventions", "blurb": "Show off games and win fans.", "status": "planned"},
+      {"name": "Charts and history", "blurb": "Best selling and top grossing of all time.", "status": "planned"},
+      {"name": "Random events", "blurb": "Surprises, good and bad.", "status": "planned"},
+      {"name": "Shifting trends", "blurb": "Hot genres change over time.", "status": "idea"},
+      {"name": "Rivals react", "blurb": "Rivals poach staff and clash on release dates.", "status": "idea"},
+      {"name": "Hall of fame", "blurb": "Your best runs, across playthroughs.", "status": "idea"}
+    ]
+  }
+}
