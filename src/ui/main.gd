@@ -43,6 +43,8 @@ var side_buttons: Dictionary = {}
 var side_card: PanelContainer
 var side_scroll: ScrollContainer
 var menu_row: HBoxContainer
+## The white bar the round menu buttons sit on.
+var dock: PanelContainer
 var menu_card: PanelContainer
 var project_card: PanelContainer
 var project_scroll: ScrollContainer
@@ -212,12 +214,17 @@ func show_game_screen() -> void:
 	project_scroll.add_child(center_box)
 
 	# Bottom left: round menu buttons, and the card they open.
+	dock = PanelContainer.new()
+	var dock_style := UiTheme.card(0, 26)
+	dock_style.content_margin_left = 16
+	dock_style.content_margin_right = 16
+	dock_style.content_margin_top = 10
+	dock_style.content_margin_bottom = 8
+	dock.add_theme_stylebox_override("panel", dock_style)
+	add_child(dock)
 	menu_row = HBoxContainer.new()
-	menu_row.add_theme_constant_override("separation", 14)
-	menu_row.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	menu_row.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	menu_row.position = Vector2(22, -100)
-	add_child(menu_row)
+	menu_row.add_theme_constant_override("separation", 10)
+	dock.add_child(menu_row)
 	side_buttons = {}
 	for m in MENUS:
 		var col := VBoxContainer.new()
@@ -230,9 +237,11 @@ func show_game_screen() -> void:
 		var l := Label.new()
 		l.text = m[1]
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.add_theme_font_size_override("font_size", 13)
+		l.add_theme_font_size_override("font_size", 12)
 		l.add_theme_font_override("font", UiTheme.font("SemiBold"))
-		UiTheme.over_label(l)
+		l.add_theme_color_override("font_color", UiTheme.MUTED)
+		col.custom_minimum_size = Vector2(66, 0)
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		col.add_child(l)
 		side_buttons[m[0]] = b
 	side_card = _card(self, 18)
@@ -247,7 +256,7 @@ func show_game_screen() -> void:
 	side_scroll.add_child(left_box)
 
 	sales_card = _card(self, 14, 16)
-	sales_card.custom_minimum_size = Vector2(300, 0)
+	sales_card.custom_minimum_size = Vector2(360, 0)
 	sales_card.position = Vector2(22, 78)
 	sales_card.visible = false
 	sales_box = VBoxContainer.new()
@@ -392,14 +401,15 @@ func _place_cards() -> void:
 	status_card.position = Vector2(screen.x - 22 - status_card.size.x, screen.y - 20 - status_card.size.y)
 	toast_box.reset_size()
 	toast_box.position = Vector2(screen.x - 22 - toast_box.size.x, status_card.position.y - 10 - toast_box.size.y)
-	menu_row.position = Vector2(22, screen.y - 20 - menu_row.get_combined_minimum_size().y)
+	dock.reset_size()
+	dock.position = Vector2(22, screen.y - 20 - dock.size.y)
 	var limit_right: float = toast_box.position.y - 40
 	project_scroll.custom_minimum_size = Vector2(0, min(center_box.get_combined_minimum_size().y, max(limit_right - 60, 160)))
 	project_card.reset_size()
 	project_card.position = Vector2(screen.x - 22 - project_card.size.x, 20)
 	hub_card.reset_size()
-	hub_card.position = Vector2(22, menu_row.position.y - 14 - hub_card.size.y)
-	var side_limit: float = menu_row.position.y - 74 - 50
+	hub_card.position = Vector2(22, dock.position.y - 12 - hub_card.size.y)
+	var side_limit: float = dock.position.y - 74 - 40
 	side_scroll.custom_minimum_size = Vector2(0, min(left_box.get_combined_minimum_size().y, max(side_limit, 160)))
 	side_card.reset_size()
 	tool_card.reset_size()
@@ -646,7 +656,7 @@ func refresh() -> void:
 	top.date.text = sim.date_text()
 	for k in side_buttons:
 		side_buttons[k].set_pressed_no_signal(k == hub_tab or k == side_tab or (k == "build" and build_on))
-	menu_row.visible = not build_on
+	dock.visible = not build_on
 	studio_bar.visible = not build_on
 	status_card.visible = not build_on
 	toast_box.visible = not build_on

@@ -33,7 +33,7 @@ This is **slice 0.2**: the core loop over a full-screen 3D view of your studio, 
 | `src/sim/` | The rules of the game, with no UI. `simulation.gd` holds the whole game state as one dictionary that saves to JSON |
 | `src/ui/` | Screens built in code: `main.gd` (corner menus, build catalog) and `ui_theme.gd` (colours, Inter font, cards) |
 | `assets/fonts/inter/` | Inter font, SIL Open Font License (`OFL.txt`) |
-| `src/view3d/` | The 3D studio view: garage and office rooms, furniture and era computers, built from the sim's layout |
+| `src/view3d/` | The 3D studio view: garage and office rooms, furniture and era computers, built from the sim's layout; `town.gd` builds the street around them (trees, hedges, houses, shops, lamps, cars) from merged simple shapes |
 | `tests/` | Headless tests, a UI click-through, bot playtests and a screenshot tool |
 
 ## Money and history
