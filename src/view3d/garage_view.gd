@@ -1,14 +1,24 @@
 extends Node3D
-## 3D view of the 1972 garage studio: a stylised but modern look with rounded
-## (bevelled) shapes, physically based materials with procedural surface detail,
-## soft ambient occlusion, glow and warm practical lights. Built in code with no
-## imported art, so it stands in for real models until they exist.
+## 3D view of the 1972 garage studio. The furniture and props are CC0 models
+## from Poly Haven and the floor, walls, door, rug and workbench use Poly Haven
+## CC0 textures (see assets/polyhaven/README.md). The people, the window,
+## the fridge and the posters are still built in code.
 ##
 ## Camera: orthographic at the isometric angle. Q/E or right-drag rotates,
 ## the mouse wheel zooms. set_staff(count) shows people at desks;
 ## set_working(true) makes them type.
 
-const DESK_SPOTS := [Vector3(-1.3, 0, -1.2), Vector3(-1.3, 0, 0.45), Vector3(1.05, 0, 1.05)]
+const MODELS := "res://assets/polyhaven/models/%s/%s_1k.gltf"
+const TEXTURES := "res://assets/polyhaven/textures/%s/%s_%s_1k.jpg"
+## Each model's size in metres as Poly Haven lists it (width, height, depth).
+## Models are scaled to match, because a few files are not modelled in metres.
+const SIZES := {
+	"steel_frame_shelves_01": Vector3(1.097, 2.141, 0.502),
+}
+
+## Heights of the boards of the steel shelves, measured from the model.
+const SHELF_LEVELS := [0.12, 0.625, 1.13, 1.64]
+const DESK_SPOTS := [Vector3(-1.55, 0, -0.95), Vector3(-1.55, 0, 1.25), Vector3(1.35, 0, 1.15)]
 const SHIRTS := [Color("e0703f"), Color("3f7fe0"), Color("4fb878")]
 const SKIN := [Color("e3b58e"), Color("8f5c3c"), Color("f2cdb0")]
 const HAIR := [Color("3a2a20"), Color("d9b45a"), Color("1e1a18")]
@@ -119,6 +129,77 @@ func _mat(color: Color, roughness := 0.8, metallic := 0.0, detail := 0.0, grain 
 		m.albedo_color = Color.WHITE
 	_mats[key] = m
 	return m
+
+
+## Material from a Poly Haven texture set: diffuse, OpenGL normal map and ARM
+## (R ambient occlusion, G roughness, B metal). The texture is mapped in world
+## space at its real size, so walls and floors don't stretch. With `paint` set
+## the diffuse map is left out and the surface takes that colour, keeping only
+## the relief, as if painted over.
+func _tex_mat(id: String, real_size: float, tint := Color.WHITE, paint := false) -> StandardMaterial3D:
+	var key := "tex|%s|%s|%s|%s" % [id, real_size, tint.to_html(), paint]
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	if not paint:
+		m.albedo_texture = load(TEXTURES % [id, id, "diff"])
+	m.normal_enabled = true
+	m.normal_texture = load(TEXTURES % [id, id, "nor_gl"])
+	var arm: Texture2D = load(TEXTURES % [id, id, "arm"])
+	m.roughness_texture = arm
+	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	m.metallic_texture = arm
+	m.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
+	m.metallic = 1.0
+	m.roughness = 1.0
+	m.ao_enabled = true
+	m.ao_texture = arm
+	m.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE / real_size
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mats[key] = m
+	return m
+
+
+## Places a Poly Haven model so the middle of its base sits on `pos`.
+func _prop(id: String, pos: Vector3, yaw_deg := 0.0, parent: Node3D = self, size_mult := 1.0) -> Node3D:
+	var scene: PackedScene = load(MODELS % [id, id])
+	var model: Node3D = scene.instantiate()
+	var holder := Node3D.new()
+	holder.name = id
+	holder.add_child(model)
+	var box := _bounds(model, Transform3D.IDENTITY)
+	var fit := size_mult
+	if SIZES.has(id):
+		fit *= SIZES[id].y / box.size.y
+	model.scale = Vector3.ONE * fit
+	var base := Vector3(box.get_center().x, box.position.y, box.get_center().z) * fit
+	model.position = -base
+	holder.position = pos
+	holder.rotation_degrees.y = yaw_deg
+	parent.add_child(holder)
+	return holder
+
+
+## Bounding box of every mesh under `node`, in the space of `xf`.
+func _bounds(node: Node, xf: Transform3D) -> AABB:
+	var t := xf
+	if node is Node3D:
+		t = xf * (node as Node3D).transform
+	var box := AABB()
+	var found := false
+	if node is MeshInstance3D:
+		box = t * (node as MeshInstance3D).get_aabb()
+		found = true
+	for child in node.get_children():
+		var b := _bounds(child, t)
+		if b.size != Vector3.ZERO:
+			box = b if not found else box.merge(b)
+			found = true
+	return box
 
 
 func _glow(color: Color, energy := 2.0) -> StandardMaterial3D:
@@ -285,7 +366,7 @@ func _build_environment() -> void:
 	env.ssr_enabled = fplus
 	env.ssr_max_steps = 48
 	if fplus:
-		env.ambient_light_energy = 0.3
+		env.ambient_light_energy = 0.42
 	env.glow_enabled = true
 	env.glow_intensity = 0.6
 	env.glow_bloom = 0.05
@@ -309,28 +390,29 @@ func _build_environment() -> void:
 
 
 func _build_room() -> void:
-	var concrete := _mat(Color("9a968f"), 0.85, 0.0, 0.25, false, 0.18)
-	var plaster := _mat(Color("e4d6bf"), 0.95, 0.0, 0.15, false, 0.05)
-	var plaster_side := _mat(Color("d9c9b0"), 0.95, 0.0, 0.15, false, 0.05)
+	var floor_mat := _tex_mat("concrete_floor_worn_001", 3.0, Color("d8d2c8"))
+	var wall := _tex_mat("concrete_block_wall", 2.0, Color("e6d8bd"), true)
+	var wall_side := _tex_mat("concrete_block_wall", 2.0, Color("dccbaf"), true)
+	var cap := _tex_mat("painted_plaster_wall", 2.0, Color("4a4f58"))
 	var trim := _mat(Color("6f5a44"), 0.6, 0.0, 0.0, true)
-	var door_mat := _mat(Color("9c3d2f"), 0.45, 0.35, 0.05)
+	var door_mat := _tex_mat("painted_metal_shutter", 1.2, Color("c4503c"))
 	var steel := _mat(Color("8b939c"), 0.35, 0.8)
 
 	# Slab, painted parking line and an oil stain.
-	_box(Vector3(8, 0.24, 6), Vector3(0, -0.12, 0), concrete, self, 0.06)
-	_box(Vector3(0.08, 0.005, 4.4), Vector3(2.6, 0.003, 0.4), _mat(Color("e3c548"), 0.5), self, 0.0)
-	var stain := _cyl(0.5, 0.5, 0.004, Vector3(2.0, 0.003, 1.8), _mat(Color("4a4744"), 0.15, 0.2))
+	_box(Vector3(8, 0.24, 6), Vector3(0, -0.12, 0), floor_mat, self, 0.06)
+	_box(Vector3(0.08, 0.005, 3.6), Vector3(3.05, 0.003, 0.6), _mat(Color("e3c548"), 0.5), self, 0.0)
+	var stain := _cyl(0.5, 0.5, 0.004, Vector3(2.4, 0.003, -1.6), _mat(Color("3a3734"), 0.15, 0.2))
 	stain.scale = Vector3(1.4, 1, 0.8)
 
-	# Cutaway walls with a darker cap on top, like a model kit.
-	_box(Vector3(8.2, 3, 0.2), Vector3(0, 1.5, -3.1), plaster, self, 0.02)
-	_box(Vector3(0.2, 3, 6.2), Vector3(-4.1, 1.5, 0), plaster_side, self, 0.02)
-	_box(Vector3(8.24, 0.06, 0.24), Vector3(0, 3.02, -3.1), _mat(Color("3b3f47"), 0.7), self, 0.02)
-	_box(Vector3(0.24, 0.06, 6.24), Vector3(-4.1, 3.02, 0), _mat(Color("3b3f47"), 0.7), self, 0.02)
+	# Cutaway walls of painted cinder block with a dark cap, like a model kit.
+	_box(Vector3(8.2, 3, 0.2), Vector3(0, 1.5, -3.1), wall, self, 0.02)
+	_box(Vector3(0.2, 3, 6.2), Vector3(-4.1, 1.5, 0), wall_side, self, 0.02)
+	_box(Vector3(8.24, 0.06, 0.24), Vector3(0, 3.02, -3.1), cap, self, 0.02)
+	_box(Vector3(0.24, 0.06, 6.24), Vector3(-4.1, 3.02, 0), cap, self, 0.02)
 	_box(Vector3(8, 0.14, 0.04), Vector3(0, 0.07, -2.98), trim, self, 0.01)
 	_box(Vector3(0.04, 0.14, 6), Vector3(-3.98, 0.07, 0), trim, self, 0.01)
 
-	# Sectional roll-up door: rounded steel panels with a slight sheen.
+	# Roll-up door in painted steel, on rails.
 	for i in 7:
 		_box(Vector3(3.0, 0.33, 0.07), Vector3(2.2, 0.22 + i * 0.36, -2.97), door_mat, self, 0.03)
 	for x in [0.62, 3.78]:
@@ -339,12 +421,12 @@ func _build_room() -> void:
 
 	# Window with a glowing sky pane and a sunbeam through it.
 	var frame := _mat(Color("5d4630"), 0.6, 0.0, 0.3, true)
-	_box(Vector3(0.12, 1.0, 1.5), Vector3(-3.98, 1.9, 1.2), frame, self, 0.03)
-	_box(Vector3(0.13, 0.82, 1.32), Vector3(-3.975, 1.9, 1.2), _glow(Color("bfe3ff"), 1.2), self, 0.0)
-	_box(Vector3(0.14, 0.05, 1.32), Vector3(-3.97, 1.9, 1.2), frame, self, 0.01)
-	_box(Vector3(0.14, 0.82, 0.05), Vector3(-3.97, 1.9, 1.2), frame, self, 0.01)
+	_box(Vector3(0.12, 1.0, 1.5), Vector3(-3.98, 1.9, 1.6), frame, self, 0.03)
+	_box(Vector3(0.13, 0.82, 1.32), Vector3(-3.975, 1.9, 1.6), _glow(Color("bfe3ff"), 1.2), self, 0.0)
+	_box(Vector3(0.14, 0.05, 1.32), Vector3(-3.97, 1.9, 1.6), frame, self, 0.01)
+	_box(Vector3(0.14, 0.82, 0.05), Vector3(-3.97, 1.9, 1.6), frame, self, 0.01)
 	var beam := SpotLight3D.new()
-	beam.position = Vector3(-3.6, 2.2, 1.2)
+	beam.position = Vector3(-3.6, 2.2, 1.6)
 	beam.rotation_degrees = Vector3(-40, -90, 0)
 	beam.light_color = Color("ffe2b5")
 	beam.light_energy = 2.0
@@ -353,18 +435,19 @@ func _build_room() -> void:
 	beam.shadow_enabled = false
 	add_child(beam)
 
-	# Posters for fictional games of the era.
-	_poster(Vector3(-0.2, 1.95, -2.99), Color("1f3a5f"), Color("f2b134"), "STAR LANCER")
-	_poster(Vector3(-3.99, 1.85, -0.08), Color("5f1f3a"), Color("6fe0c8"), "MAZE RUNNER", true)
+	# Posters for fictional games of the era, a clock and a dartboard.
+	_poster(Vector3(0.05, 2.05, -2.99), Color("1f3a5f"), Color("f2b134"), "STAR LANCER")
+	_poster(Vector3(-3.99, 1.85, 0.05), Color("5f1f3a"), Color("6fe0c8"), "MAZE RUNNER", true)
+	_prop("wall_clock", Vector3(-1.05, 2.4, -2.99))
+	_prop("dartboard", Vector3(-2.6, 1.4, -2.99))
 
-	# Hanging lamp over the desks, glowing.
-	_cyl(0.008, 0.008, 0.85, Vector3(-0.6, 2.58, 0.0), _mat(Color("222222"), 0.5))
-	_cyl(0.07, 0.34, 0.26, Vector3(-0.6, 2.05, 0.0), _mat(Color("2c6a58"), 0.35, 0.4))
-	_sphere(0.08, Vector3(-0.6, 1.93, 0.0), _glow(Color("ffe4ae"), 4.0))
+	# Industrial lamp hanging over the desks, glowing.
+	_prop("hanging_industrial_lamp", Vector3(0.9, 1.95, -0.3), 0.0, self, 0.78)
+	_sphere(0.05, Vector3(0.9, 2.0, -0.3), _glow(Color("ffe4ae"), 4.0))
 	var lamp := OmniLight3D.new()
-	lamp.position = Vector3(-0.6, 1.75, 0.0)
+	lamp.position = Vector3(0.9, 1.85, -0.3)
 	lamp.light_color = Color("ffcf8a")
-	lamp.light_energy = 1.3
+	lamp.light_energy = 1.4
 	lamp.omni_range = 4.5
 	lamp.omni_attenuation = 1.4
 	add_child(lamp)
@@ -389,60 +472,49 @@ func _poster(pos: Vector3, bg: Color, fg: Color, title: String, side := false) -
 
 
 func _build_props() -> void:
-	var wood := _mat(Color("8d5b34"), 0.6, 0.0, 0.35, true, 0.2)
+	var bench_top := _tex_mat("wood_table_worn", 0.55)
+	var pegboard := _tex_mat("plywood", 0.5, Color("e8d2b0"))
 	var dark_wood := _mat(Color("5f3d23"), 0.6, 0.0, 0.35, true, 0.15)
-	var steel := _mat(Color("8b939c"), 0.35, 0.8)
-	var cardboard := [_mat(Color("c69a5c"), 0.9, 0.0, 0.1), _mat(Color("b5884d"), 0.9, 0.0, 0.1), _mat(Color("d5b07a"), 0.9, 0.0, 0.1)]
 
-	# Workbench with pegboard and tools.
-	_box(Vector3(0.85, 0.08, 2.3), Vector3(-3.55, 0.9, -1.65), wood, self, 0.02)
-	for z in [-2.7, -0.6]:
+	# Workbench along the side wall: worn wood top, pegboard, vice, meter, paint,
+	# a lamp on an arm, a stool and the tool chest beside it.
+	_box(Vector3(0.85, 0.08, 2.3), Vector3(-3.55, 0.9, -1.7), bench_top, self, 0.02)
+	for z in [-2.75, -0.65]:
 		_box(Vector3(0.75, 0.86, 0.08), Vector3(-3.55, 0.43, z), dark_wood, self, 0.015)
-	_box(Vector3(0.03, 1.0, 2.1), Vector3(-3.98, 1.78, -1.65), _mat(Color("b8956a"), 0.9, 0.0, 0.2), self, 0.01)
-	_box(Vector3(0.05, 0.42, 0.06), Vector3(-3.93, 1.9, -2.3), _mat(Color("b3392f"), 0.4, 0.1), self, 0.02)
-	_box(Vector3(0.05, 0.08, 0.38), Vector3(-3.93, 1.6, -1.7), steel, self, 0.02)
-	_box(Vector3(0.05, 0.5, 0.07), Vector3(-3.93, 1.82, -1.05), _mat(Color("2f6a9c"), 0.4, 0.1), self, 0.02)
-	# Soldering station, oscilloscope glow and a box of parts on the bench.
-	_box(Vector3(0.42, 0.22, 0.34), Vector3(-3.5, 1.05, -2.3), _mat(Color("39424d"), 0.5, 0.3), self, 0.03)
-	_box(Vector3(0.02, 0.12, 0.18), Vector3(-3.28, 1.07, -2.3), _glow(Color("6cff9a"), 1.5), self, 0.0)
-	_box(Vector3(0.32, 0.18, 0.26), Vector3(-3.55, 1.03, -1.2), cardboard[0], self, 0.02)
+	_box(Vector3(0.8, 0.04, 2.1), Vector3(-3.55, 0.25, -1.7), dark_wood, self, 0.01)
+	_box(Vector3(0.03, 1.0, 2.1), Vector3(-3.98, 1.78, -1.7), pegboard, self, 0.01)
+	_prop("bench_vice_01", Vector3(-3.4, 0.94, -2.35), -90.0)
+	_prop("retro_multimeter", Vector3(-3.6, 0.94, -1.75), 70.0)
+	_prop("spray_paint_bottles", Vector3(-3.75, 0.94, -1.1), 80.0)
+	_prop("desk_lamp_arm_01", Vector3(-3.75, 0.94, -2.0), 120.0)
+	_prop("metal_stool_01", Vector3(-2.85, 0, -2.0))
+	_prop("cardboard_box_01", Vector3(-3.55, 0.27, -1.3), 85.0)
 
-	# Steel shelving with storage boxes.
-	for y in [0.05, 0.75, 1.45, 2.15]:
-		_box(Vector3(1.6, 0.04, 0.5), Vector3(-1.2, y, -2.7), steel, self, 0.01)
-	for x in [-1.98, -0.42]:
-		for z in [-2.47, -2.93]:
-			_box(Vector3(0.04, 2.2, 0.04), Vector3(x, 1.1, z), steel, self, 0.01)
+	# Steel shelves of storage boxes against the back wall.
+	_prop("steel_frame_shelves_01", Vector3(-1.05, 0, -2.72))
 	var k := 0
-	for y in [0.28, 0.98, 1.68]:
-		for x in [-1.7, -1.17, -0.7]:
-			if (k * 7) % 5 != 3:
-				var b := _box(Vector3(0.42, 0.42, 0.4), Vector3(x, y, -2.7), cardboard[k % 3], self, 0.02)
-				b.rotation_degrees.y = (k * 13) % 9 - 4
-			k += 1
+	for spot in [Vector3(-2.2, 0, -2.6), Vector3(-1.3, SHELF_LEVELS[1], -2.72), Vector3(-0.8, SHELF_LEVELS[1], -2.72), Vector3(-1.05, SHELF_LEVELS[3], -2.72), Vector3(-1.25, SHELF_LEVELS[0], -2.72)]:
+		_prop("cardboard_box_01", spot, (k * 23) % 17 - 8.0)
+		k += 1
 
-	# Tyres, a fridge for late nights and a plant by the window.
+	# By the door: tool cart, tool chest, tyres and a ladder.
+	_prop("tool_cart", Vector3(3.35, 0, -1.1), -90.0)
+	_prop("metal_tool_chest", Vector3(3.35, 0.965, -0.95), -90.0, self, 0.85)
 	for i in 3:
-		var torus := TorusMesh.new()
-		torus.inner_radius = 0.18
-		torus.outer_radius = 0.4
-		torus.rings = 32
-		torus.ring_segments = 12
-		var tyre := MeshInstance3D.new()
-		tyre.mesh = torus
-		tyre.position = Vector3(3.3 + i * 0.03, 0.11 + i * 0.22, 2.4)
-		tyre.material_override = _mat(Color("1f1f1f"), 0.75, 0.0, 0.4)
-		add_child(tyre)
-	_box(Vector3(0.72, 1.45, 0.7), Vector3(-3.5, 0.725, 2.4), _mat(Color("ece6d6"), 0.3, 0.05), self, 0.08)
-	_box(Vector3(0.04, 0.4, 0.04), Vector3(-3.13, 1.05, 2.18), steel, self, 0.015)
-	_cyl(0.16, 0.12, 0.3, Vector3(-3.6, 0.15, 0.25), _mat(Color("b4643c"), 0.7, 0.0, 0.2))
-	for i in 7:
-		var leaf := _sphere(0.13, Vector3(-3.6 + sin(i * 0.9) * 0.1, 0.42 + i * 0.06, 0.25 + cos(i * 1.7) * 0.1), _mat(Color("3f8a4c"), 0.6))
-		leaf.scale = Vector3(0.7, 1.2, 0.7)
+		var tyre := _prop("old_tyre", Vector3(3.4, 0.08 + i * 0.165, 2.4 + i * 0.03), 0.0)
+		tyre.rotation_degrees = Vector3(90, 0, i * 25.0)
+		tyre.position.y = 0.3 + i * 0.165
+	_prop("ladder_sectioned_01", Vector3(-3.82, 0, 2.7), 90.0).rotation_degrees.z = -8.0
+
+	# Reading corner by the window: armchair, plant and a fridge for late nights.
+	_prop("modern_arm_chair_01", Vector3(-3.2, 0, 1.85), 115.0)
+	_prop("potted_plant_01", Vector3(-3.6, 0, 0.75))
+	var steel := _mat(Color("8b939c"), 0.35, 0.8)
+	_box(Vector3(0.72, 1.45, 0.7), Vector3(0.05, 0.725, -2.62), _mat(Color("ece6d6"), 0.3, 0.05), self, 0.08)
+	_box(Vector3(0.04, 0.4, 0.04), Vector3(0.33, 1.05, -2.25), steel, self, 0.015)
 
 	# Rug under the desks.
-	_box(Vector3(4.3, 0.02, 3.4), Vector3(-0.45, 0.01, 0.1), _mat(Color("7d3f3a"), 0.95, 0.0, 0.5), self, 0.01)
-	_box(Vector3(4.0, 0.022, 3.1), Vector3(-0.45, 0.012, 0.1), _mat(Color("a5574a"), 0.95, 0.0, 0.5, false, 0.1), self, 0.01)
+	_box(Vector3(4.2, 0.02, 3.6), Vector3(-0.45, 0.012, 0.15), _tex_mat("dirty_carpet", 0.6, Color("c9725f")), self, 0.01)
 
 
 func _build_desk(pos: Vector3, index: int) -> void:
@@ -451,46 +523,41 @@ func _build_desk(pos: Vector3, index: int) -> void:
 	# Turned so the person sits side-on to the camera and you see them work.
 	desk.rotation_degrees.y = -90.0
 	add_child(desk)
-	var wood := _mat(Color("b07a48"), 0.55, 0.0, 0.3, true, 0.15)
-	var metal := _mat(Color("3a3d42"), 0.4, 0.7)
 	var beige := _mat(Color("ddd2b6"), 0.5, 0.0, 0.05)
-	var dark := _mat(Color("1c1d1f"), 0.3)
 
-	# Desk with a thick rounded top and tapered metal legs.
-	_box(Vector3(1.45, 0.07, 0.8), Vector3(0, 0.75, 0), wood, desk, 0.03)
-	for x in [-0.64, 0.64]:
-		for z in [-0.32, 0.32]:
-			_cyl(0.025, 0.018, 0.72, Vector3(x, 0.36, z), metal, desk, 12)
-
-	# A 1970s terminal: rounded beige case, recessed glowing screen, keyboard.
-	_box(Vector3(0.56, 0.46, 0.5), Vector3(0, 1.03, -0.12), beige, desk, 0.07)
-	_box(Vector3(0.44, 0.34, 0.04), Vector3(0, 1.06, 0.13), dark, desk, 0.03)
-	var screen := _box(Vector3(0.37, 0.27, 0.02), Vector3(0, 1.06, 0.15), _glow(Color("4dff8f"), 2.2), desk, 0.02)
+	# Steel office desk with a TV set wired up as the terminal and a keyboard.
+	_prop("metal_office_desk", Vector3.ZERO, 0.0, desk)
+	var top := 0.7875
+	_prop("Television_01", Vector3(-0.15, top, -0.18), 0.0, desk, 0.8)
+	# The screen faces the person, away from the camera, so its glow is shown
+	# as green light spilling onto their face and the desk.
+	var screen := Node3D.new()
+	screen.position = Vector3(-0.24, top + 0.19, 0.03)
+	desk.add_child(screen)
+	_box(Vector3(0.26, 0.2, 0.01), Vector3.ZERO, _glow(Color("4dff8f"), 1.6), screen, 0.0)
+	var spill := OmniLight3D.new()
+	spill.position = Vector3(0, 0, 0.12)
+	spill.light_color = Color("4dff8f")
+	spill.light_energy = 0.6
+	spill.omni_range = 1.1
+	screen.add_child(spill)
 	screens.append(screen)
-	var kb := _box(Vector3(0.52, 0.045, 0.19), Vector3(0, 0.8, 0.22), beige, desk, 0.02)
+	var kb := _box(Vector3(0.52, 0.045, 0.19), Vector3(-0.15, top + 0.025, 0.25), beige, desk, 0.02)
 	kb.rotation_degrees.x = 4.0
 	for row in 3:
-		_box(Vector3(0.46, 0.012, 0.035), Vector3(0, 0.83, 0.17 + row * 0.045), _mat(Color("6b665c"), 0.6), desk, 0.005)
-	# Mug, papers and a floppy box.
-	_cyl(0.045, 0.04, 0.1, Vector3(0.52, 0.84, 0.12), _mat(Color("c0392b"), 0.3), desk)
-	_box(Vector3(0.24, 0.008, 0.3), Vector3(-0.46, 0.79, 0.1), _mat(Color("f4f1e8"), 0.9), desk, 0.0)
-	_box(Vector3(0.14, 0.06, 0.14), Vector3(-0.5, 0.82, -0.2), _mat(Color("2b4a7a"), 0.5), desk, 0.01)
+		_box(Vector3(0.46, 0.012, 0.035), Vector3(-0.15, top + 0.05, 0.2 + row * 0.045), _mat(Color("6b665c"), 0.6), desk, 0.005)
+	_cyl(0.045, 0.04, 0.1, Vector3(0.45, top + 0.05, 0.15), _mat(Color("c0392b"), 0.3), desk)
+	if index == 0:
+		_prop("stationery_supplies", Vector3(0.7, top, -0.15), 10.0, desk)
+	elif index == 1:
+		_prop("office_notepads", Vector3(0.55, top, 0.05), 0.0, desk, 0.45)
 
-	# Office chair with a rounded seat and back on a star base.
-	var chair := Node3D.new()
-	chair.position = Vector3(0, 0, 0.78)
-	desk.add_child(chair)
-	var fabric := _mat(Color("44506a"), 0.95, 0.0, 0.5)
-	_box(Vector3(0.48, 0.08, 0.46), Vector3(0, 0.48, 0), fabric, chair, 0.04)
-	_box(Vector3(0.46, 0.5, 0.07), Vector3(0, 0.8, 0.23), fabric, chair, 0.04)
-	_cyl(0.025, 0.025, 0.42, Vector3(0, 0.24, 0), metal, chair, 12)
-	for i in 5:
-		var leg := _box(Vector3(0.04, 0.03, 0.28), Vector3(sin(i * TAU / 5) * 0.13, 0.04, cos(i * TAU / 5) * 0.13), metal, chair, 0.01)
-		leg.rotation.y = i * TAU / 5
+	# Plastic school chair.
+	_prop("SchoolChair_01", Vector3(-0.15, 0, 0.78), 180.0, desk)
 
 	# A stylised person: rounded body, capsule limbs, simple hair.
 	var person := Node3D.new()
-	person.position = Vector3(0, 0, 0.74)
+	person.position = Vector3(-0.15, 0, 0.74)
 	desk.add_child(person)
 	var shirt := _mat(SHIRTS[index % SHIRTS.size()], 0.85, 0.0, 0.3)
 	var skin := _mat(SKIN[index % SKIN.size()], 0.6)

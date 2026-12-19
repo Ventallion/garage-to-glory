@@ -23,6 +23,7 @@ This is **slice 0.1**: the core loop with placeholder screens. You plan a game, 
 
 | Folder | What is in it |
 | --- | --- |
+| `assets/polyhaven/` | CC0 models and textures from Poly Haven for the 3D garage view, with credits in its README |
 | `data/` | Topics, genres, platforms, review outlets, research, balance numbers and the inflation table, all JSON, so mods can change them |
 | `src/sim/` | The rules of the game, with no UI. `simulation.gd` holds the whole game state as one dictionary that saves to JSON |
 | `src/ui/` | Placeholder screens built from plain Godot controls |
