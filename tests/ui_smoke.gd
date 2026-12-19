@@ -114,6 +114,13 @@ func _initialize() -> void:
 	expect(main.sim.studio().layout[-1].item == "poster", "poster hung on the room wall")
 	press("Done building")
 	await process_frame
+	# The map: clicking the garage's lot switches to it, and back.
+	main._on_studio_clicked("garage")
+	await process_frame
+	expect(main.sim.studio().kind == "garage" and main.view.kind == "garage", "clicking the garage on the map switches to it")
+	expect(main.view._studios.has("office"), "the office stays on the map")
+	main._on_studio_clicked("office")
+	await process_frame
 	main.set_quality("medium")
 	main.set_quality("high")
 	press("Menu")

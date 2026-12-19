@@ -111,6 +111,13 @@ func _initialize() -> void:
 	await shot("11_rooms_team")
 	main._on_menu("money")
 	await shot("12_money")
+	main._on_menu("money")
+	main.view.zoom = 24.0
+	main.view.cam_pivot.position = Vector3(10.0, 0.6, 2.0)
+	main.view._place_camera()
+	for c in [main.project_card, main.toast_box, main.status_card]:
+		c.visible = false
+	await shot("13_map")
 	quit(0)
 
 

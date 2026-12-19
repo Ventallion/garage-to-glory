@@ -50,7 +50,7 @@ func _initialize() -> void:
 	await snap(out_dir, "office_2_rooms_build_mode")
 	view.set_room_ghost([], Color.WHITE)
 	view.set_overlay(false)
-	view.cam_pivot.position = Vector3(-4.5, 0.8, -2.0)
+	view.cam_pivot.position = view.LOTS.office + Vector3(-4.5, 0.8, -2.0)
 	view.zoom = 5.5
 	view.set_yaw(30.0, true)
 	await snap(out_dir, "office_3_awards_closeup")

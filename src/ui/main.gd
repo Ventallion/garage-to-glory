@@ -172,10 +172,11 @@ func show_game_screen() -> void:
 	var st := sim.studio()
 	view.kind = st.kind
 	vp.add_child(view)
-	view.show_studio(st.kind, st.layout, _occupied(), sim.state.computer, st.rooms, sim.state.awards)
+	view.show_map(_map_entries(), st.kind)
 	view.set_quality(quality)
 	view.floor_hovered.connect(_on_floor_hovered)
 	view.floor_clicked.connect(_on_floor_clicked)
+	view.studio_clicked.connect(_on_studio_clicked)
 
 	# Top left: studios, office lease, game menu.
 	studio_bar = HBoxContainer.new()
@@ -930,12 +931,33 @@ func _occupied() -> Array:
 
 
 
+## Every studio the player has, for the map.
+func _map_entries() -> Array:
+	var out := []
+	for st in sim.state.studios:
+		var who := []
+		for p in sim.staff_in(int(st.id)):
+			who.append(int(p.get("desk", -1)))
+		out.append({"kind": st.kind, "layout": st.layout, "who": who, "computer": sim.state.computer,
+			"rooms": st.rooms, "awards": sim.state.awards})
+	return out
+
+
+## Clicking another building on the map switches to it (not while building).
+func _on_studio_clicked(studio_kind: String) -> void:
+	if build_on:
+		return
+	for st in sim.state.studios:
+		if st.kind == studio_kind:
+			sim.set_active_studio(int(st.id))
+			room_sel = -1
+			refresh()
+			return
+
+
 func _refresh_view() -> void:
 	var st := sim.studio()
-	if view.kind != st.kind:
-		view.show_studio(st.kind, st.layout, _occupied(), sim.state.computer, st.rooms, sim.state.awards)
-	else:
-		view.refresh_layout(st.layout, _occupied(), sim.state.computer, st.rooms, sim.state.awards)
+	view.show_map(_map_entries(), st.kind)
 	view.set_overlay(build_on)
 	if build_index >= 0 and build_index < st.layout.size():
 		var f: Dictionary = st.layout[build_index]
