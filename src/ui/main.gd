@@ -23,7 +23,7 @@ const MENUS := [
 	["build", "Build", Color("f0806a")], ["team", "Team", Color("3fa7a0")],
 	["games", "Games", Color("9a7fd9")], ["research", "Research", Color("7fa6d9")],
 	["media", "Media", Color("e07fb0")], ["money", "Money", Color("e0a21c")],
-	["news", "News", Color("8c9bb0")],
+	["news", "Info", Color("8c9bb0")],
 ]
 const FACE_COLORS := [Color("e8c27a"), Color("7fc8a9"), Color("b59ad9"), Color("7fa6d9"), Color("d99a7f")]
 ## Catalog swatch colours until items get proper thumbnails.
