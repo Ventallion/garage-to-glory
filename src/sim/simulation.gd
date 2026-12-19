@@ -9,7 +9,7 @@ extends RefCounted
 signal logged(text: String)
 
 const ContentDB = preload("res://src/sim/content_db.gd")
-const SAVE_VERSION := 3
+const SAVE_VERSION := 4
 ## What a person can work on. "both" splits their time between design and tech.
 const JOBS := ["both", "design", "tech", "polish", "research"]
 const JOB_NAMES := {"both": "Design & Tech", "design": "Design", "tech": "Tech", "polish": "Polish", "research": "Research"}
@@ -309,12 +309,16 @@ func fire(staff_id: int) -> String:
 
 # ---------------------------------------------------------------- studios
 
-func _new_studio(kind: String) -> Dictionary:
+## A new studio. Office floors are numbered from 1; the garage is floor 0.
+func _new_studio(kind: String, floor_no: int = -1) -> Dictionary:
 	var room: Dictionary = db.rooms[kind]
 	var layout := []
 	for f in room.start_layout:
 		layout.append({"uid": _next_id(), "item": f.item, "x": float(f.x), "z": float(f.z), "rot": int(f.rot)})
-	return {"id": _next_id(), "kind": kind, "name": room.name, "project": {}, "awaiting": "", "layout": layout, "rooms": []}
+	if floor_no < 0:
+		floor_no = 1 if kind == "office" else 0
+	var title: String = room.name if floor_no <= 1 else "%s floor %d" % [room.name, floor_no]
+	return {"id": _next_id(), "kind": kind, "floor": floor_no, "name": title, "project": {}, "awaiting": "", "layout": layout, "rooms": []}
 
 
 func _sid(studio_id: int) -> int:
@@ -362,6 +366,71 @@ func office_blocker() -> String:
 
 func office_lease_fee() -> float:
 	return price(float(db.rooms.office.lease_fee))
+
+
+## The office floors the studio rents, lowest first.
+func office_floors() -> Array:
+	var out := []
+	for st in state.studios:
+		if st.kind == "office":
+			out.append(st)
+	out.sort_custom(func(a, b): return int(a.get("floor", 1)) < int(b.get("floor", 1)))
+	return out
+
+
+## The number of the next office floor to rent, or 0 when there is none left.
+func next_floor() -> int:
+	var floors := office_floors()
+	if floors.is_empty():
+		return 0
+	var n: int = int(floors[-1].get("floor", 1)) + 1
+	return n if n <= int(db.rooms.office.get("max_floors", 1)) else 0
+
+
+func _floor_terms(n: int) -> Dictionary:
+	for f in db.rooms.office.get("floor_unlocks", []):
+		if int(f.floor) == n:
+			return f
+	return {}
+
+
+## "" when the next floor up can be rented now, otherwise why not.
+func floor_blocker() -> String:
+	if not has_office():
+		return "Lease the office first."
+	var n := next_floor()
+	if n == 0:
+		return "Every floor of the office is rented. A bigger move comes later, on the street."
+	var terms := _floor_terms(n)
+	var need_cash := price(float(terms.unlock_cash))
+	var missing := []
+	if float(state.cash) < need_cash:
+		missing.append("$%s in the bank" % _money(need_cash))
+	if float(state.fans) < float(terms.unlock_fans):
+		missing.append("%s fans" % _money(float(terms.unlock_fans)))
+	if missing.is_empty():
+		return ""
+	return "Floor %d needs " % n + " and ".join(missing) + "."
+
+
+func floor_lease_fee() -> float:
+	var terms := _floor_terms(next_floor())
+	return price(float(terms.get("lease_fee", db.rooms.office.lease_fee)))
+
+
+## Rents the next office floor up. It is the same size as the others, has the
+## same rent, and runs as its own team. Returns "" or the reason it failed.
+func rent_floor() -> String:
+	var err := floor_blocker()
+	if err != "":
+		return err
+	var n := next_floor()
+	state.cash = float(state.cash) - floor_lease_fee()
+	var st := _new_studio("office", n)
+	state.studios.append(st)
+	_log("%s rents floor %d of the office building for $%s a month." % [
+		state.studio_name, n, _money(price(float(db.rooms.office.rent_month)))])
+	return ""
 
 
 ## Leases an office. The garage stays open, so the studio can run two teams.
@@ -1299,6 +1368,9 @@ func from_save(text: String) -> String:
 		version = 2
 	if version == 2:
 		_migrate_v2(data)
+		version = 3
+	if version == 3:
+		_migrate_v3(data)
 	elif version != SAVE_VERSION:
 		return "That save comes from a different version of the game."
 	rng.seed = int(data.seed)
@@ -1343,6 +1415,13 @@ func _migrate_v2(data: Dictionary) -> void:
 	for st in data.studios:
 		_seat_all(int(st.id))
 	data.awards = data.get("awards", [])
+	data.version = 3
+
+
+## Saves before office floors: the office is floor 1.
+func _migrate_v3(data: Dictionary) -> void:
+	for st in data.studios:
+		st.floor = 1 if st.kind == "office" else 0
 	data.version = SAVE_VERSION
 
 

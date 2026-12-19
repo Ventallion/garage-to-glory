@@ -114,9 +114,15 @@ const EMPTY_LOTS := [Vector3(27.0, 0, 0), Vector3(44.0, 0, 0)]
 ## How far the camera may pan, in x.
 const MAP_X := Vector2(-18.0, 50.0)
 
-signal studio_clicked(kind: String)
+## Office floors stack on the office lot, this far apart.
+const FLOOR_H := 3.3
 
-## Built studios by kind: their root node and the arrays that belong to it.
+signal studio_clicked(key: String)
+
+## The studio on screen, by its key: the studio id from the game, or its kind
+## in the demo. `kind` is the type of room it is.
+var key := ""
+## Built studios by key: their root node and the arrays that belong to it.
 var _studios: Dictionary = {}
 var _ground: Node3D
 var _cam_target := Vector3.INF
@@ -124,18 +130,21 @@ var _focused_once := false
 
 
 ## Builds the whole map. `entries` holds one Dictionary per studio the player
-## has: {kind, layout, who, computer, rooms, awards}. Studios whose data did
-## not change are kept; `active` is the one build mode and clicks act on.
+## has: {key, kind, floor, layout, who, computer, rooms, awards}; key
+## defaults to the kind. Studios whose data did not change are kept; `active`
+## is the key of the one build mode and clicks act on.
 func show_map(entries: Array, active: String) -> void:
-	var prev_kind := kind
+	var prev_key := key
 	if _ground == null:
 		_build_ground()
 	var seen := {}
 	for e in entries:
-		seen[e.kind] = true
-		var old: Dictionary = _studios.get(e.kind, {})
+		if not e.has("key"):
+			e.key = e.kind
+		seen[e.key] = true
+		var old: Dictionary = _studios.get(e.key, {})
 		if not old.is_empty() and old.layout == e.layout and old.computer == e.computer and old.rooms == e.get("rooms", []) and old.awards == e.get("awards", []):
-			_activate(e.kind)
+			_activate(e.key)
 			set_occupied(e.who)
 			continue
 		_build_studio(e)
@@ -145,9 +154,22 @@ func show_map(entries: Array, active: String) -> void:
 			_studios.erase(k)
 	_update_lot_signs()
 	_activate(active)
-	if (prev_kind != active or not _focused_once) and cam_pivot != null:
+	_show_floors()
+	if (prev_key != active or not _focused_once) and cam_pivot != null:
 		focus(active, not _focused_once)
 		_focused_once = true
+
+
+## On an office floor, the floors above it are hidden so it can be seen, as
+## in a dollhouse. Elsewhere on the map every floor shows.
+func _show_floors() -> void:
+	var top := 999
+	if _studios.has(key) and kind == "office":
+		top = int(_studios[key].floor)
+	for k in _studios:
+		var st: Dictionary = _studios[k]
+		if st.kind == "office":
+			st.root.visible = int(st.floor) <= top
 
 
 ## Shows only one studio (used by the demo and screenshot scripts).
@@ -160,17 +182,24 @@ func refresh_layout(room_layout: Array, who: Variant, computer_name: String, roo
 	var entries := []
 	for k in _studios:
 		var st: Dictionary = _studios[k]
-		if k == kind:
-			entries.append({"kind": k, "layout": room_layout, "who": who, "computer": computer_name, "rooms": room_list, "awards": award_list})
+		if k == key:
+			entries.append({"key": k, "kind": st.kind, "floor": st.floor, "layout": room_layout, "who": who, "computer": computer_name, "rooms": room_list, "awards": award_list})
 		else:
-			entries.append({"kind": k, "layout": st.layout, "who": st.occupied, "computer": st.computer, "rooms": st.rooms, "awards": st.awards})
-	show_map(entries, kind)
+			entries.append({"key": k, "kind": st.kind, "floor": st.floor, "layout": st.layout, "who": st.occupied, "computer": st.computer, "rooms": st.rooms, "awards": st.awards})
+	show_map(entries, key)
 
 
-## Moves the camera to a studio's lot.
-func focus(studio_kind: String, instant := false) -> void:
-	var c: Array = CAMERA.get(studio_kind, CAMERA.garage)
-	_cam_target = LOTS.get(studio_kind, Vector3.ZERO) + c[0]
+## Where a studio's floor sits in the world: its lot, raised for upper floors.
+func _origin(studio_kind: String, floor_no: int) -> Vector3:
+	return LOTS.get(studio_kind, Vector3.ZERO) + Vector3(0, FLOOR_H * max(floor_no - 1, 0), 0)
+
+
+## Moves the camera to a studio's lot (and up to its floor).
+func focus(studio_key: String, instant := false) -> void:
+	var st: Dictionary = _studios.get(studio_key, {})
+	var k: String = st.kind if not st.is_empty() else studio_key
+	var c: Array = CAMERA.get(k, CAMERA.garage)
+	_cam_target = _origin(k, int(st.get("floor", 0))) + c[0]
 	zoom = c[1]
 	if instant:
 		cam_pivot.position = _cam_target
@@ -178,24 +207,26 @@ func focus(studio_kind: String, instant := false) -> void:
 
 
 func _build_studio(e: Dictionary) -> void:
-	if _studios.has(e.kind):
-		_studios[e.kind].root.queue_free()
-		_studios.erase(e.kind)
+	if _studios.has(e.key):
+		_studios[e.key].root.queue_free()
+		_studios.erase(e.key)
+	key = e.key
 	kind = e.kind
+	var floor_no: int = int(e.get("floor", 1 if e.kind == "office" else 0))
 	layout = e.layout.duplicate(true)
 	rooms = e.get("rooms", []).duplicate(true)
 	awards = e.get("awards", []).duplicate(true)
 	computer = e.computer
 	_root = Node3D.new()
-	_root.name = "Studio_" + kind
-	_root.position = LOTS.get(kind, Vector3.ZERO)
+	_root.name = "Studio_" + key
+	_root.position = _origin(kind, floor_no)
 	add_child(_root)
 	people = []
 	screens = []
 	desk_uids = []
 	_signs = []
 	if kind == "office":
-		_build_office_room()
+		_build_office_room(floor_no)
 	else:
 		_build_room()
 		_build_props()
@@ -215,7 +246,7 @@ func _build_studio(e: Dictionary) -> void:
 	_root.add_child(_overlay_root)
 	for room in rooms:
 		_build_room_overlay(room)
-	_studios[kind] = {"root": _root, "people": people, "screens": screens, "desk_uids": desk_uids,
+	_studios[key] = {"kind": kind, "floor": floor_no, "root": _root, "people": people, "screens": screens, "desk_uids": desk_uids,
 		"signs": _signs, "overlay": _overlay_root, "layout": layout, "rooms": rooms, "awards": awards,
 		"computer": computer, "occupied": e.who}
 	set_occupied(e.who)
@@ -229,12 +260,13 @@ func _activate(k: String) -> void:
 	if not _studios.has(k):
 		return
 	# The overlay only shows on the studio being built in.
-	if _overlay_root != null and is_instance_valid(_overlay_root) and kind != k:
+	if _overlay_root != null and is_instance_valid(_overlay_root) and key != k:
 		_overlay_root.visible = false
 		for sign in _signs:
 			sign.visible = true
 	var st: Dictionary = _studios[k]
-	kind = k
+	key = k
+	kind = st.kind
 	_root = st.root
 	people = st.people
 	screens = st.screens
@@ -307,8 +339,11 @@ var _lot_signs: Dictionary = {}
 
 ## A "for lease" sign on the office lot until the office is leased.
 func _update_lot_signs() -> void:
+	var built := {}
+	for k in _studios:
+		built[_studios[k].kind] = true
 	for k in LOTS:
-		var has: bool = _studios.has(k)
+		var has: bool = built.has(k)
 		if not has and not _lot_signs.has(k):
 			var holder := Node3D.new()
 			holder.position = LOTS[k]
@@ -1149,7 +1184,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if w == Vector3.INF:
 				return
 			var other := lot_at(w)
-			if other != "" and other != kind:
+			if other != "" and other != key:
 				studio_clicked.emit(other)
 				return
 			floor_clicked.emit(w - _root.position, MOUSE_BUTTON_LEFT)
@@ -1165,14 +1200,23 @@ func _unhandled_input(event: InputEvent) -> void:
 				floor_hovered.emit(w - _root.position)
 
 
-## The studio whose lot holds a world point, or "".
+## The studio whose lot holds a world point, or "". On the lot of the studio
+## on screen that is the studio on screen; on the office lot seen from
+## elsewhere it is the lowest floor.
 func lot_at(w: Vector3) -> String:
+	var best := ""
+	var best_floor := 999
 	for k in _studios:
-		var b: Array = db.rooms[k].bounds
-		var l: Vector3 = w - LOTS[k]
+		var st: Dictionary = _studios[k]
+		var b: Array = db.rooms[st.kind].bounds
+		var l: Vector3 = w - LOTS[st.kind]
 		if l.x >= b[0] - 1.0 and l.x <= b[2] + 1.0 and l.z >= b[1] - 1.0 and l.z <= b[3] + 1.0:
-			return k
-	return ""
+			if st.kind == kind:
+				return key
+			if int(st.floor) < best_floor:
+				best = k
+				best_floor = int(st.floor)
+	return best
 
 
 # ---------------------------------------------------------------- graphics
@@ -1200,7 +1244,8 @@ func floor_point(screen_pos: Vector2) -> Vector3:
 	var dir := camera.project_ray_normal(screen_pos)
 	if abs(dir.y) < 0.0001:
 		return Vector3.INF
-	var t_hit := -origin.y / dir.y
+	var floor_y: float = _root.global_position.y if _root != null and is_instance_valid(_root) else 0.0
+	var t_hit := (floor_y - origin.y) / dir.y
 	if t_hit < 0.0:
 		return Vector3.INF
 	return origin + dir * t_hit
@@ -1260,7 +1305,7 @@ func set_selection(rect: Array) -> void:
 
 ## A bright rented office: plaster walls, a warm wooden floor, tall windows
 ## along the back and pendant lights. Furniture comes from the layout.
-func _build_office_room() -> void:
+func _build_office_room(floor_no: int = 1) -> void:
 	# 14 x 10 m floor: big enough for two or three rooms.
 	var floor_mat := _tex_mat("wood_table_worn", 1.2, Color("cfa57a"))
 	var wall := _tex_mat("painted_plaster_wall", 2.0, Color("eee6d8"), true)
@@ -1293,9 +1338,28 @@ func _build_office_room() -> void:
 		beam.spot_angle = 30.0
 		_root.add_child(beam)
 
-	# Front door on the side wall, near the front corner, and a clock.
-	_box(Vector3(0.1, 2.15, 1.0), Vector3(-6.93, 1.075, 3.6), _mat(Color("7fa7c9"), 0.5), _root, 0.03)
-	_sphere(0.04, Vector3(-6.85, 1.05, 3.25), _mat(Color("c9b26b"), 0.3, 0.8))
+	# Front door on the side wall, near the front corner (a lift on the floors
+	# above), and a clock.
+	if floor_no <= 1:
+		_box(Vector3(0.1, 2.15, 1.0), Vector3(-6.93, 1.075, 3.6), _mat(Color("7fa7c9"), 0.5), _root, 0.03)
+		_sphere(0.04, Vector3(-6.85, 1.05, 3.25), _mat(Color("c9b26b"), 0.3, 0.8))
+	else:
+		var steel := _mat(Color("b8bec7"), 0.35, 0.7)
+		_box(Vector3(0.08, 2.3, 1.5), Vector3(-6.92, 1.15, 3.6), _mat(Color("5d6672"), 0.5), _root, 0.02)
+		_box(Vector3(0.1, 2.1, 0.66), Vector3(-6.9, 1.05, 3.26), steel, _root, 0.01)
+		_box(Vector3(0.1, 2.1, 0.66), Vector3(-6.9, 1.05, 3.94), steel, _root, 0.01)
+		_box(Vector3(0.06, 0.22, 0.12), Vector3(-6.92, 1.2, 4.55), _mat(Color("2f3a4a"), 0.5), _root, 0.01)
+		_sphere(0.025, Vector3(-6.88, 1.24, 4.55), _glow(Color("ffd27a"), 2.0))
+	# The floor number, painted on the side wall.
+	if floor_no >= 1:
+		var num := Label3D.new()
+		num.text = str(floor_no)
+		num.text = "FLOOR %d" % floor_no
+		num.font_size = 72
+		num.pixel_size = 0.005
+		num.modulate = Color("8c9bb0")
+		num.position = Vector3(-5.6, 2.7, -4.93)
+		_root.add_child(num)
 	_prop("wall_clock", Vector3(0.9, 2.65, -4.94))
 
 	# Soft ceiling light over the floor (the ceiling itself is cut away).

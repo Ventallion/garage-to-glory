@@ -1,5 +1,5 @@
 {
- "_notes": "Rooms, furniture and computers for slice 0.2. Money is in 1972 dollars, scaled by the CPI table when charged. Prices, rent, unlock bars and output bonuses are starting guesses for the bot playtests to tune. Furniture sizes are footprints in metres (w along x, d along z, before rotation). Computer eras follow real history: home micros from 1977 (Apple II, TRS-80, Commodore PET; computerhistory.org/timeline/1977), the IBM PC in 1981, LCD monitors outselling CRTs from Q3 2004 (DisplaySearch via tvtechnology.com). The game uses generic names, not brands. Rooms: the player marks areas in the office; a desk inside a room takes the room's job. Walls are optional and cost per metre; wall items (posters, the awards wall) hang on the office's back or left wall or on a walled room's back or left wall.",
+ "_notes": "Rooms, furniture and computers for slice 0.2. Money is in 1972 dollars, scaled by the CPI table when charged. Prices, rent, unlock bars and output bonuses are starting guesses for the bot playtests to tune. Furniture sizes are footprints in metres (w along x, d along z, before rotation). Computer eras follow real history: home micros from 1977 (Apple II, TRS-80, Commodore PET; computerhistory.org/timeline/1977), the IBM PC in 1981, LCD monitors outselling CRTs from Q3 2004 (DisplaySearch via tvtechnology.com). The game uses generic names, not brands. Rooms: the player marks areas in the office; a desk inside a room takes the room's job. Walls are optional and cost per metre; wall items (posters, the awards wall) hang on the office's back or left wall or on a walled room's back or left wall. Office floors: the office building has max_floors floors of the same size; floor 1 comes with the lease and each floor above is rented on its own (its own lease fee and the same monthly rent) once its cash and fans bars are met. Each floor runs as its own team. The bars are starting guesses for the bot playtests to tune.",
  "rooms": {
   "garage": {
    "name": "Garage",
@@ -101,6 +101,27 @@
    "lease_fee": 4000,
    "unlock_cash": 60000,
    "unlock_fans": 8000,
+   "max_floors": 4,
+   "floor_unlocks": [
+    {
+     "floor": 2,
+     "unlock_cash": 150000,
+     "unlock_fans": 30000,
+     "lease_fee": 4000
+    },
+    {
+     "floor": 3,
+     "unlock_cash": 400000,
+     "unlock_fans": 100000,
+     "lease_fee": 4000
+    },
+    {
+     "floor": 4,
+     "unlock_cash": 1000000,
+     "unlock_fans": 300000,
+     "lease_fee": 4000
+    }
+   ],
    "bounds": [
     -6.9,
     -4.9,

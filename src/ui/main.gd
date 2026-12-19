@@ -194,7 +194,7 @@ func show_game_screen() -> void:
 	var st := sim.studio()
 	view.kind = st.kind
 	vp.add_child(view)
-	view.show_map(_map_entries(), st.kind)
+	view.show_map(_map_entries(), str(st.id))
 	view.set_quality(quality)
 	view.floor_hovered.connect(_on_floor_hovered)
 	view.floor_clicked.connect(_on_floor_clicked)
@@ -482,6 +482,15 @@ func _open_item(open: String) -> void:
 			catalog_tab = "furniture"
 		_set_build(true)
 		return
+	elif open == "floors":
+		side_tab = ""
+		var floors := sim.office_floors()
+		if floors.is_empty():
+			_flash("Office floors come with the office. Lease it first.")
+		else:
+			sim.set_active_studio(int(floors[-1].id))
+			var why := sim.floor_blocker()
+			_flash("Page Up and Page Down switch floors. " + ("Rent the next floor from the top bar." if why == "" else why))
 	else:
 		side_tab = ""
 	refresh()
@@ -1019,6 +1028,19 @@ func _refresh_studio_bar() -> void:
 			_flash(err)
 			refresh())
 		studio_bar.add_child(o)
+	if sim.has_office() and sim.next_floor() > 0 and not build_on:
+		var fl := UiTheme.pill(Button.new())
+		fl.text = "Rent floor %d ($%s)" % [sim.next_floor(), sim.money(sim.floor_lease_fee())]
+		var why_floor := sim.floor_blocker()
+		fl.disabled = why_floor != ""
+		fl.tooltip_text = why_floor if why_floor != "" else "Same size as the floor below. Rent $%s a month. It runs as its own team." % sim.money(sim.price(float(sim.db.rooms.office.rent_month)))
+		fl.pressed.connect(func():
+			var err := sim.rent_floor()
+			if err == "":
+				sim.set_active_studio(int(sim.state.studios[-1].id))
+			_flash(err)
+			refresh())
+		studio_bar.add_child(fl)
 	var m := UiTheme.pill(Button.new())
 	m.text = "Menu"
 	m.toggle_mode = true
@@ -1239,17 +1261,17 @@ func _map_entries() -> Array:
 		var who := []
 		for p in sim.staff_in(int(st.id)):
 			who.append(int(p.get("desk", -1)))
-		out.append({"kind": st.kind, "layout": st.layout, "who": who, "computer": sim.state.computer,
+		out.append({"key": str(st.id), "kind": st.kind, "floor": int(st.get("floor", 0)), "layout": st.layout, "who": who, "computer": sim.state.computer,
 			"rooms": st.rooms, "awards": sim.state.awards})
 	return out
 
 
 ## Clicking another building on the map switches to it (not while building).
-func _on_studio_clicked(studio_kind: String) -> void:
+func _on_studio_clicked(studio_key: String) -> void:
 	if build_on:
 		return
 	for st in sim.state.studios:
-		if st.kind == studio_kind:
+		if str(st.id) == studio_key:
 			sim.set_active_studio(int(st.id))
 			room_sel = -1
 			refresh()
@@ -1258,7 +1280,7 @@ func _on_studio_clicked(studio_kind: String) -> void:
 
 func _refresh_view() -> void:
 	var st := sim.studio()
-	view.show_map(_map_entries(), st.kind)
+	view.show_map(_map_entries(), str(st.id))
 	view.set_overlay(build_on)
 	if build_index >= 0 and build_index < st.layout.size():
 		var f: Dictionary = st.layout[build_index]
@@ -1392,13 +1414,37 @@ func _build_note(text: String) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not build_on or not (event is InputEventKey) or not event.pressed or event.echo:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	if not build_on and event.keycode in [KEY_PAGEUP, KEY_PAGEDOWN]:
+		change_floor(1 if event.keycode == KEY_PAGEUP else -1)
+		return
+	if not build_on:
 		return
 	if event.keycode == KEY_R:
 		_turn()
 	elif event.keycode == KEY_ESCAPE:
 		_cancel_build()
 		refresh()
+
+
+## Page Up / Page Down: the office floor above or below, as in a dollhouse.
+## From the garage, Page Up goes to the office's ground floor.
+func change_floor(step: int) -> void:
+	var floors := sim.office_floors()
+	if floors.is_empty() or build_on:
+		return
+	var cur := sim.studio()
+	var at := -1
+	for i in floors.size():
+		if int(floors[i].id) == int(cur.id):
+			at = i
+	var to: int = (0 if step > 0 else -1) if at < 0 else clampi(at + step, 0, floors.size() - 1)
+	if to < 0 or to == at:
+		return
+	sim.set_active_studio(int(floors[to].id))
+	room_sel = -1
+	refresh()
 
 
 ## Saves the graphics setting. Medium and High switch at once; Low also asks
