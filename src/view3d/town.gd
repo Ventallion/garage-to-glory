@@ -15,8 +15,8 @@ var span := Vector2(-18.0, 50.0)
 const ROAD_Z := 11.2
 const CHUNK := 24.0
 const PALETTE := {
-	"leaf": [Color("8fb486"), Color("7fa978"), Color("a3c290"), Color("98b98a")],
-	"pine": [Color("6f9a78"), Color("7aa682")],
+	"leaf": [Color("4f8a43"), Color("437a3d"), Color("5f9a4c"), Color("578f47")],
+	"pine": [Color("356b48"), Color("3f7a52")],
 	"trunk": Color("8a6a4c"),
 	"bloom": [Color("f2a7b8"), Color("f3d27a"), Color("c7b3e6"), Color("f6f1e7")],
 	"walls": [Color("f1e3cf"), Color("e8d2c0"), Color("dfe6ee"), Color("e9e0c9"), Color("f3d9c6"), Color("d8e3d4")],
