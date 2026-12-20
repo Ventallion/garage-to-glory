@@ -16,8 +16,9 @@ signal floor_clicked(pos: Vector3, button: int)
 
 const ContentDB = preload("res://src/sim/content_db.gd")
 const Town = preload("res://src/view3d/town.gd")
-const MODELS := "res://assets/polyhaven/models/%s/%s_1k.gltf"
-const TEXTURES := "res://assets/polyhaven/textures/%s/%s_%s_1k.jpg"
+## Poly Haven files come in two sizes: 2k on the High setting, 1k otherwise.
+const MODELS := "res://assets/polyhaven/models/%s/%s_%s.gltf"
+const TEXTURES := "res://assets/polyhaven/textures/%s/%s_%s_%s.jpg"
 ## Each model's size in metres as Poly Haven lists it (width, height, depth).
 ## Models are scaled to match, because a few files are not modelled in metres.
 const SIZES := {
@@ -489,7 +490,7 @@ func _tex_mat(id: String, real_size: float, tint := Color.WHITE, paint := false)
 	if STYLE == "clean":
 		# Flat colour with a faint trace of the scanned relief.
 		m.normal_enabled = true
-		m.normal_texture = load(TEXTURES % [id, id, "nor_gl"])
+		m.normal_texture = load(TEXTURES % [id, id, "nor_gl", _res()])
 		m.normal_scale = 0.3
 		m.roughness = 0.85
 		m.uv1_triplanar = true
@@ -498,10 +499,10 @@ func _tex_mat(id: String, real_size: float, tint := Color.WHITE, paint := false)
 		_mats[key] = m
 		return m
 	if not paint:
-		m.albedo_texture = load(TEXTURES % [id, id, "diff"])
+		m.albedo_texture = load(TEXTURES % [id, id, "diff", _res()])
 	m.normal_enabled = true
-	m.normal_texture = load(TEXTURES % [id, id, "nor_gl"])
-	var arm: Texture2D = load(TEXTURES % [id, id, "arm"])
+	m.normal_texture = load(TEXTURES % [id, id, "nor_gl", _res()])
+	var arm: Texture2D = load(TEXTURES % [id, id, "arm", _res()])
 	m.roughness_texture = arm
 	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 	m.metallic_texture = arm
@@ -523,7 +524,7 @@ func _tex_mat(id: String, real_size: float, tint := Color.WHITE, paint := false)
 func _prop(id: String, pos: Vector3, yaw_deg := 0.0, parent: Node3D = null, size_mult := 1.0) -> Node3D:
 	if parent == null:
 		parent = _root
-	var scene: PackedScene = load(MODELS % [id, id])
+	var scene: PackedScene = load(MODELS % [id, id, _res()])
 	var model: Node3D = scene.instantiate()
 	var holder := Node3D.new()
 	holder.name = id
@@ -1236,8 +1237,16 @@ func lot_at(w: Vector3) -> String:
 
 # ---------------------------------------------------------------- graphics
 
+## Texture size for the current graphics setting.
+func _res() -> String:
+	return "2k" if quality == "high" else "1k"
+
+
 func set_quality(level: String) -> void:
+	var old_res := _res()
 	quality = level
+	if _res() != old_res and not _studios.is_empty():
+		_rebuild_all()
 	if _env == null:
 		return
 	var fplus := RenderingServer.get_current_rendering_method() == "forward_plus"
@@ -1247,6 +1256,23 @@ func set_quality(level: String) -> void:
 	_env.ssr_enabled = high
 	_env.ssao_enabled = fplus and level != "low"
 	_env.glow_enabled = level != "low"
+
+
+## Builds every studio again, for a change of texture size.
+func _rebuild_all() -> void:
+	_mats.clear()
+	var active := key
+	var entries := []
+	for k in _studios:
+		var st: Dictionary = _studios[k]
+		entries.append({"key": k, "kind": st.kind, "floor": st.floor, "layout": st.layout, "who": st.occupied,
+			"computer": st.computer, "rooms": st.rooms, "awards": st.awards})
+		st.root.queue_free()
+	_studios.clear()
+	for e in entries:
+		_build_studio(e)
+	_activate(active)
+	_show_floors()
 
 
 # ---------------------------------------------------------------- build mode
