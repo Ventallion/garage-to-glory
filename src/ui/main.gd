@@ -195,8 +195,8 @@ func show_game_screen() -> void:
 	var st := sim.studio()
 	view.kind = st.kind
 	vp.add_child(view)
-	view.show_map(_map_entries(), str(st.id))
 	view.set_quality(quality)
+	view.show_map(_map_entries(), str(st.id))
 	view.floor_hovered.connect(_on_floor_hovered)
 	view.floor_clicked.connect(_on_floor_clicked)
 	view.studio_clicked.connect(_on_studio_clicked)

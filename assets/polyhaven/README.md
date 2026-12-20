@@ -2,7 +2,7 @@
 
 Every file in this folder comes from [Poly Haven](https://polyhaven.com) and is licensed **CC0** (public domain): no attribution is required, but the authors are credited here anyway. See [polyhaven.com/license](https://polyhaven.com/license).
 
-Downloaded at 1k resolution through the Poly Haven API (`api.polyhaven.com/files/<id>`), with each file checked against the MD5 the API lists. Models are glTF with JPG textures; textures are diffuse, OpenGL normal and ARM (ambient occlusion, roughness, metal) maps.
+Downloaded at 1k and 2k resolution through the Poly Haven API (`api.polyhaven.com/files/<id>`), with each file checked against the MD5 the API lists. Models are glTF with JPG textures; textures are diffuse, OpenGL normal and ARM (ambient occlusion, roughness, metal) maps.
 
 ## Models
 
